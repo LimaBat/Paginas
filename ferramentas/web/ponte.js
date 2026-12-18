@@ -60,6 +60,31 @@
       return js({ error: m || ('Erro ' + r.status + ' na biblioteca.') }, 502);
     });
   }
+  // o Gutendex às vezes bloqueia servidores: aí a busca vai direto no catálogo do Projeto Gutenberg (OPDS)
+  function catalogoGutenberg(q) {
+    var termos = [q.get('search') || '', q.get('topic') || ''].join(' ').trim();
+    var ls = (q.get('languages') || '').split(',').filter(Boolean);
+    if (ls.length === 1) termos += ' l.' + ls[0];
+    if (q.get('ids')) return Promise.resolve(js({ count: 0, next: null, results: [] }));
+    var pg = Math.max(1, parseInt(q.get('page') || '1', 10) || 1);
+    var u = 'https://www.gutenberg.org/ebooks/search.opds/?sort_order=downloads&start_index=' + ((pg - 1) * 25 + 1) + (termos.trim() ? '&query=' + encodeURIComponent(termos.trim()) : '');
+    return pelaPonte(u).then(function (r) { if (!r.ok) throw new Error('O Projeto Gutenberg não respondeu agora.'); return r.text(); }).then(function (x) {
+      var d = new DOMParser().parseFromString(x, 'application/xml'), out = [];
+      Array.prototype.forEach.call(d.getElementsByTagName('entry'), function (e) {
+        var id = '', links = e.getElementsByTagName('link');
+        for (var i = 0; i < links.length && !id; i++) { var m = /\/ebooks\/(\d+)/.exec(links[i].getAttribute('href') || ''); if (m) id = m[1]; }
+        var idt = (e.getElementsByTagName('id')[0] || {}).textContent || '', m2 = /ebooks\/(\d+)/.exec(idt);
+        if (!id && m2) id = m2[1];
+        if (!id) return;
+        var tit = ((e.getElementsByTagName('title')[0] || {}).textContent || '').trim();
+        var aut = ((e.getElementsByTagName('content')[0] || {}).textContent || '').trim();
+        if (!tit) return;
+        out.push({ id: +id, title: tit, authors: aut ? [{ name: aut }] : [], languages: [], subjects: [], bookshelves: [], download_count: 0,
+          formats: { 'text/plain; charset=utf-8': 'https://www.gutenberg.org/ebooks/' + id + '.txt.utf-8', 'image/jpeg': 'https://www.gutenberg.org/cache/epub/' + id + '/pg' + id + '.cover.medium.jpg' } });
+      });
+      return js({ count: out.length + (out.length >= 25 ? 25 : 0), next: out.length >= 25 ? 'mais' : null, previous: null, results: out });
+    });
+  }
   var ARQ = /^[A-Za-z0-9_\-]{4,60}\.(pdf|mp3|ogg|oga|m4a|aac|wav|opus|flac|webm)$/;
   var TIPOS = { pdf: 'application/pdf', mp3: 'audio/mpeg', m4a: 'audio/mp4', oga: 'audio/ogg', opus: 'audio/ogg', ogg: 'audio/ogg', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', webm: 'audio/webm' };
   var corpoDe = function (init) { return init.body == null ? Promise.resolve(new Blob([])) : new Response(init.body).blob(); };
@@ -80,7 +105,10 @@
       case '/api/catalog': {
         var p = new URLSearchParams();
         ['search', 'languages', 'topic', 'page', 'sort', 'ids'].forEach(function (k) { if (q.get(k)) p.set(k, q.get(k)); });
-        return ponte('https://gutendex.com/books/?' + p.toString()).then(repassa);
+        return ponte('https://gutendex.com/books/?' + p.toString())
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+          .then(function (t) { JSON.parse(t); return resp(t); })
+          .catch(function () { return catalogoGutenberg(q); });
       }
       case '/api/cover': {
         var t = q.get('title') || '', a = q.get('author') || '';

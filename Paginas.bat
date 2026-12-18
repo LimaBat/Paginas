@@ -6831,7 +6831,7 @@ renderPage = function () {
 .tgl{display:flex;align-items:center;gap:.5rem;font-weight:600}
 .tag.fonte{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .fonteh{margin:1.4rem .2rem .5rem;font-size:1.05rem}
-.reader .btn.on{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
+.reader .btn.on,.reader .rhead .btn.sm.on{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
 .atu-b{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:95;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(720px,94vw);padding:14px 16px;border:1px solid var(--accent);border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 20px 50px -10px rgba(0,0,0,.45);animation:atuSobe .45s cubic-bezier(.2,1.2,.4,1)}
 .atu-ic{font-size:1.6rem}.atu-tx{flex:1;min-width:0}.atu-tx span{display:block;font-size:.85rem;color:var(--muted);margin-top:2px}
 .atu-bts{display:flex;gap:8px;flex:none}
