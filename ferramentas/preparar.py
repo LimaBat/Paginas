@@ -21,7 +21,7 @@ src = open(os.path.join(RAIZ, "Paginas.bat"), encoding="utf-8").read().replace("
 
 env = lambda k: (os.environ.get(k) or "").strip()
 cfg = {
-    "versao": env("VERSAO").lstrip("vV"),
+    "versao": env("VERSAO").lstrip("vV").lstrip(". -"),
     "repo": env("ATUALIZA_REPO"),
     "iaProxyUrl": env("IA_PROXY_URL").rstrip("/"),
     "iaProxyToken": env("IA_PROXY_TOKEN"),

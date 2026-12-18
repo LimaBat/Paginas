@@ -3546,7 +3546,7 @@ async function googleLogout() {
 
 /* ---------- versão e atualização ---------- */
 const UPD = { tag: '', notes: '', busy: false };
-const verNum = v => String(v || '').replace(/^[vV]/, '').split('.').map(n => parseInt(n, 10) || 0);
+const verNum = v => String(v || '').replace(/^[vV]?[.\s-]*/, '').split('.').map(n => parseInt(n, 10) || 0);  // aceita v1.2, v.1.2, V 1.2
 function isNewer(a, b) { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; }
 const siteUrl = () => { const [o, r] = APP.repo.split('/'); return o && r ? 'https://' + o.toLowerCase() + '.github.io/' + r + '/' : ''; };
 // arquivo que esta cópia usa: o aviso só aparece quando ele já está publicado na versão nova

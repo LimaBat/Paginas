@@ -91,7 +91,7 @@ jobs:
         run: |
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $sma = (Get-ChildItem "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\System.Management.Automation" -Recurse -Filter System.Management.Automation.dll | Select-Object -First 1).FullName
-          $v = ($env:VERSAO -replace '^[vV]', ''); if (-not $v) { $v = '0.0.' + $env:GITHUB_RUN_NUMBER }
+          $v = ($env:VERSAO -replace '^[vV]?[.\s-]*', ''); if (-not $v) { $v = '0.0.' + $env:GITHUB_RUN_NUMBER }
           $p = @($v.Split('.') | ForEach-Object { [int]$_ }); while ($p.Count -lt 4) { $p += 0 }
           $vf = ($p[0..3] -join '.')
           Set-Content build\versao.cs "[assembly: System.Reflection.AssemblyVersion(`"$vf`")]`n[assembly: System.Reflection.AssemblyFileVersion(`"$vf`")]`n[assembly: System.Reflection.AssemblyInformationalVersion(`"$v`")]" -Encoding UTF8
@@ -260,7 +260,7 @@ jobs:
       - name: Preparar o código
         run: |
           python3 ferramentas/preparar.py
-          V="${VERSAO#v}"; V="${V#V}"; [ -z "$V" ] && V="0.0.${{ github.run_number }}"
+          V="${VERSAO#v}"; V="${V#V}"; V="${V#.}"; [ -z "$V" ] && V="0.0.${{ github.run_number }}"
           IFS=. read -r A B C <<< "$V"
           echo "VNOME=$V" >> $GITHUB_ENV
           echo "VCOD=$(( ${A:-0}*10000 + ${B:-0}*100 + ${C:-0} ))" >> $GITHUB_ENV
