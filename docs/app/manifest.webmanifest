@@ -1,0 +1,1 @@
+{"name": "Páginas", "short_name": "Páginas", "description": "Hábito de leitura e biblioteca virtual", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any", "lang": "pt-BR", "background_color": "#f6f1e7", "theme_color": "#f6f1e7", "icons": [{"src": "icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}
