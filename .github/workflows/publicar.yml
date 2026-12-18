@@ -176,6 +176,21 @@ jobs:
           Invoke-RestMethod "$b/api/save?t=$tk" -Method Post -Body '{"books":[],"logs":[],"mod":1}' -ContentType 'application/json' | Out-Null
           $d = Invoke-RestMethod "$b/api/load?t=$tk"; if ($d.mod -ne 1) { throw "salvar/abrir dados falhou" }
           try { $cat = Invoke-RestMethod "$b/api/catalog?t=$tk&search=machado" -TimeoutSec 60; Write-Host "catalogo: $($cat.count) livros" } catch { $m = "$($_.Exception.Message) $($_.ErrorDetails.Message)"; try { $d2 = Invoke-WebRequest "https://gutendex.com/books/?search=machado" -UseBasicParsing -TimeoutSec 60; $m += " | direto: HTTP $($d2.StatusCode)" } catch { $m += " | direto: $($_.Exception.Message)" }; Write-Host "::warning::Gutendex nao respondeu no teste: $m" }
+          # as buscas nas bibliotecas rodam em paralelo: com varias buscas lentas ao mesmo tempo, o app continua respondendo
+          $urls = @('https://openlibrary.org/search.json?q=machado+de+assis&has_fulltext=true&limit=40', 'https://archive.org/advancedsearch.php?q=machado&fl%5B%5D=identifier&rows=50&output=json', 'https://pt.wikisource.org/w/api.php?action=query&list=search&srsearch=machado&format=json')
+          $jobs = foreach ($x in $urls) { Start-Job -ArgumentList "$b/api/remote?t=$tk&u=$([Uri]::EscapeDataString($x))" { param($a) $w = [Diagnostics.Stopwatch]::StartNew(); try { $r = Invoke-WebRequest $a -UseBasicParsing -TimeoutSec 60; "$($r.StatusCode) $($r.Content.Length) bytes em $($w.ElapsedMilliseconds) ms" } catch { "erro: $($_.Exception.Message) em $($w.ElapsedMilliseconds) ms" } } }
+          Start-Sleep -Milliseconds 400
+          $w = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-RestMethod "$b/api/load?t=$tk" -TimeoutSec 30 | Out-Null
+          $msLoad = $w.ElapsedMilliseconds
+          $res = $jobs | Wait-Job -Timeout 90 | Receive-Job
+          Write-Host "buscas em paralelo: $($res -join ' | ')"
+          Write-Host "o app respondeu em $msLoad ms enquanto as buscas rodavam"
+          if ($msLoad -gt 5000) { throw "o app ficou travado esperando as bibliotecas ($msLoad ms)" }
+          $cache2 = Invoke-WebRequest "$b/api/remote?t=$tk&u=$([Uri]::EscapeDataString($urls[0]))" -UseBasicParsing -TimeoutSec 30
+          Write-Host "segunda vez (cache): $($cache2.StatusCode) $($cache2.Content.Length) bytes"
+          $ruim = try { Invoke-WebRequest "$b/api/remote?t=$tk&u=$([Uri]::EscapeDataString('https://openlibrary.org/nao-existe-404'))" -UseBasicParsing -TimeoutSec 40; 'sem erro?' } catch { "$($_.Exception.Message) $($_.ErrorDetails.Message)" }
+          Write-Host "erro de biblioteca vira mensagem: $ruim"
           if ($env:IA_PROXY_URL) {
             try {
               $ia = Invoke-RestMethod "$b/api/ai?t=$tk" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('{"text":"outrem","context":"amar a outrem como a si mesmo","title":"Dom Casmurro","author":"Machado de Assis"}'))

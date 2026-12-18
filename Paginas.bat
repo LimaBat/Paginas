@@ -204,7 +204,61 @@ $f=[IO.File]::ReadAllText($env:PAGINAS_SELF,[Text.Encoding]::UTF8).Replace([stri
 
   $S = @{ lastPing = Get-Date; everPinged = $false; byeAt = $null; dirty = $false; restart = $null; gAccess = ''; gExp = (Get-Date) }
   $OA = @{}
-  $cache = @{}
+  # ---- pedidos as bibliotecas em paralelo ----
+  # O laco principal atende um pedido por vez. Se uma biblioteca demorasse, travava tudo (capas, outras buscas, salvar).
+  # Agora cada busca externa roda numa "faixa" propria, com tempo limite, e o laco continua livre.
+  $cache = [hashtable]::Synchronized(@{})
+  $poolRede = [RunspaceFactory]::CreateRunspacePool(1, 8)
+  $poolRede.Open()
+  $tarefasRede = New-Object System.Collections.ArrayList
+  $REDE = {
+    param($ctx, [string]$u, $cache, [double]$validade)
+    $r = $ctx.Response
+    try {
+      $hit = $cache[$u]
+      if ($hit -and ((Get-Date) - $hit.t).TotalMinutes -lt $validade) { $bytes = $hit.b }
+      else {
+        $req = [Net.HttpWebRequest]::Create($u)
+        $req.Timeout = 20000
+        $req.ReadWriteTimeout = 20000
+        $req.UserAgent = 'Paginas/1.0 (leitor pessoal de livros)'
+        $req.AutomaticDecompression = [Net.DecompressionMethods]::GZip -bor [Net.DecompressionMethods]::Deflate
+        $resp = $req.GetResponse()
+        try { $ms = New-Object IO.MemoryStream; $resp.GetResponseStream().CopyTo($ms); $bytes = $ms.ToArray() } finally { $resp.Close() }
+        $cache[$u] = @{ t = Get-Date; b = $bytes }
+      }
+      $code = 200
+    } catch {
+      $m = [string]$_.Exception.Message
+      if ($_.Exception.InnerException) { $m = [string]$_.Exception.InnerException.Message }
+      if ($m -match 'tempo limite|timed out|timeout') { $m = 'A biblioteca demorou demais para responder.' }
+      elseif ($m -match 'resolver|resolve|conectar|connect|rede|network') { $m = 'Sem conexão com a biblioteca (verifique a internet).' }
+      $bytes = [Text.Encoding]::UTF8.GetBytes('{"error":' + (ConvertTo-Json -InputObject $m) + '}')
+      $code = 502
+    }
+    try {
+      $r.StatusCode = $code
+      $r.ContentType = 'application/json; charset=utf-8'
+      $r.Headers.Add('Cache-Control', 'no-store')
+      $r.ContentLength64 = $bytes.Length
+      $r.OutputStream.Write($bytes, 0, $bytes.Length)
+      $r.OutputStream.Close()
+    } catch { }
+  }
+  function Send-Rede($ctx, [string]$u, [double]$validade) {
+    $hit = $cache[$u]
+    if ($hit -and ((Get-Date) - $hit.t).TotalMinutes -lt $validade) { Send-Bytes $ctx 200 'application/json; charset=utf-8' $hit.b; return }
+    $p = [PowerShell]::Create()
+    $p.RunspacePool = $poolRede
+    [void]$p.AddScript($REDE).AddArgument($ctx).AddArgument($u).AddArgument($cache).AddArgument($validade)
+    [void]$tarefasRede.Add(@{ p = $p; h = $p.BeginInvoke() })
+  }
+  function Limpa-Rede {
+    for ($i = $tarefasRede.Count - 1; $i -ge 0; $i--) {
+      $t = $tarefasRede[$i]
+      if ($t.h.IsCompleted) { try { [void]$t.p.EndInvoke($t.h) } catch { }; $t.p.Dispose(); $tarefasRede.RemoveAt($i) }
+    }
+  }
   $allowedParams = @('search', 'languages', 'topic', 'page', 'sort', 'ids')
 
   function Send-Bytes($ctx, [int]$code, [string]$type, [byte[]]$bytes) {
@@ -580,23 +634,14 @@ try {
         if ($v) { $parts += ($k + '=' + [Uri]::EscapeDataString($v)) }
       }
       $u = 'https://gutendex.com/books/?' + ($parts -join '&')
-      $hit = $cache[$u]
-      if ($hit -and ((Get-Date) - $hit.t).TotalMinutes -lt 20) { $bytes = $hit.b }
-      else {
-        $bytes = Get-Remote $u
-        $cache[$u] = @{ t = Get-Date; b = $bytes }
-      }
-      Send-Bytes $ctx 200 'application/json; charset=utf-8' $bytes
+      Send-Rede $ctx $u 20
     }
     elseif ($path -eq '/api/cover') {
       $ct = $q['title']; $ca = $q['author']
       if (-not $ct -or $ct.Length -gt 200) { Send-Json $ctx 400 '{"error":"titulo invalido"}'; return }
       $u = 'https://openlibrary.org/search.json?limit=5&fields=cover_i,title,author_name&title=' + [Uri]::EscapeDataString($ct)
       if ($ca -and $ca.Length -le 200) { $u += '&author=' + [Uri]::EscapeDataString($ca) }
-      $hit = $cache[$u]
-      if ($hit -and ((Get-Date) - $hit.t).TotalHours -lt 12) { $bytes = $hit.b }
-      else { $bytes = Get-Remote $u; $cache[$u] = @{ t = Get-Date; b = $bytes } }
-      Send-Bytes $ctx 200 'application/json; charset=utf-8' $bytes
+      Send-Rede $ctx $u 720
     }
     elseif ($path -eq '/api/book') {
       # livros de várias bibliotecas: Gutenberg (número), Wikisource (ws:...) e Internet Archive (ia:...)
@@ -633,10 +678,7 @@ try {
       if (-not [Uri]::TryCreate($u, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https' -or ($uri.Host -notmatch '^([a-z\-]+\.wikisource\.org|archive\.org|openlibrary\.org|standardebooks\.org)$')) {
         Send-Json $ctx 400 '{"error":"endereco nao permitido"}'; return
       }
-      $hit = $cache[$u]
-      if ($hit -and ((Get-Date) - $hit.t).TotalMinutes -lt 30) { $bytes = $hit.b }
-      else { $bytes = Get-Remote $u; $cache[$u] = @{ t = Get-Date; b = $bytes } }
-      Send-Bytes $ctx 200 'application/json; charset=utf-8' $bytes
+      Send-Rede $ctx $u 30
     }
     elseif ($path -eq '/api/icon') {
       if (Test-Path -LiteralPath $pngFile) { Send-Bytes $ctx 200 'image/png' ([IO.File]::ReadAllBytes($pngFile)) }
@@ -773,6 +815,7 @@ try {
         Send-Json $ctx 500 ('{"error":' + $msg + '}')
       }
     }
+    if ($tarefasRede.Count) { Limpa-Rede }
     $now = Get-Date
     if ($null -ne $S.byeAt -and ($now - $S.byeAt).TotalSeconds -gt 5 -and $S.lastPing -lt $S.byeAt) { break }
     if (-not $S.everPinged -and ($now - $started).TotalSeconds -gt 120) { break }
@@ -782,6 +825,7 @@ try {
   }
   $listener.Stop()
   $listener.Close()
+  try { $poolRede.Close(); $poolRede.Dispose() } catch { }
   # guarda no Google Drive o que mudou desde a ultima copia
   if ($S.dirty -and (Get-Cfg).gRefresh) { try { Push-Drive } catch { } }
   # depois de atualizar: abre a versao nova
@@ -1589,12 +1633,30 @@ if (APP.repo.charAt(0) === '_') APP.repo = '';
 const IS_APP = /^https?:$/.test(location.protocol) && API.token.charAt(0) !== '_';
 let loadFailed = false, saveT = null, pendingSave = null;
 
+// tempo limite de cada tipo de pedido: nada fica "carregando" para sempre
+function apiTempo(path) {
+  if (/^\/api\/(remote|catalog|cover)/.test(path)) return 25000;   // buscas nas bibliotecas
+  if (/^\/api\/(book|ai|atualizar|google)/.test(path)) return 150000; // baixar livro, IA, atualização, conta Google
+  return 60000;
+}
 async function api(path, opts) {
   if (!IS_APP) throw new Error('A biblioteca só funciona dentro do programa Paginas.bat (e precisa de internet para baixar livros novos).');
   const url = path + (path.includes('?') ? '&' : '?') + 't=' + API.token;
+  opts = Object.assign({}, opts || {});
+  const externo = /^\/api\/(remote|catalog|cover|book|ai)/.test(path);
+  if (externo && navigator.onLine === false) throw new Error('Sem conexão com a internet.');
+  const ctl = typeof AbortController === 'function' && !opts.signal && !opts.keepalive ? new AbortController() : null;
+  const tempo = opts.tempo || apiTempo(path); delete opts.tempo;
+  let estourou = false;
+  const timer = ctl ? setTimeout(() => { estourou = true; ctl.abort(); }, tempo) : 0;
+  if (ctl) opts.signal = ctl.signal;
   let r;
-  try { r = await fetch(url, opts || {}); }
-  catch (e) { throw new Error('O programa parou de responder. Feche e abra de novo.'); }
+  try { r = await fetch(url, opts); }
+  catch (e) {
+    if (estourou) throw new Error(externo ? 'A biblioteca demorou demais para responder.' : 'O Páginas demorou demais para responder.');
+    if (externo && navigator.onLine === false) throw new Error('Sem conexão com a internet.');
+    throw new Error('O programa parou de responder. Feche e abra de novo.');
+  } finally { clearTimeout(timer); }
   if (!r.ok) {
     let m = '';
     try { m = (await r.json()).error; } catch (e) {}
@@ -2356,6 +2418,7 @@ document.addEventListener('click', e => {
     case 'libtopic': lib.topic = lib.topic === id ? '' : id; libSearch(true); break;
     case 'libmore': lib.page++; libSearch(false); break;
     case 'libretry': libSearch(lib.items.length === 0); break;
+    case 'libfonte': if (lib.q.trim() && FONTES_BUSCA[id]) { buscaFonte(id, lib.q.trim(), lib.req); libPaint(); } break;
     case 'recrefresh': rec.seed++; loadRec(); break;
     case 'retake':
       onb = { step: 0, name: (state.profile && state.profile.name) || '', genres: ((state.profile && state.profile.genres) || []).slice(),
@@ -2648,7 +2711,7 @@ async function loadFeed(append) {
   else { take(2); books.forEach(b => { out.push(b); take(2); }); take(books.length ? 3 : 8); }
   feed.items = feed.items.concat(out);
   feed.items.forEach(p => { feed.byId[p.id] = p; });
-  if (failed) feed.error = 'Sem internet (ou o catálogo está fora do ar): mostrando só os conteúdos do feed.';
+  if (failed) feed.error = navigator.onLine === false ? 'Sem conexão com a internet: mostrando só os conteúdos do feed.' : 'O catálogo de livros não respondeu agora: mostrando só os conteúdos do feed.';
   feed.status = 'done';
   render();
 }
@@ -2662,7 +2725,7 @@ function renderForYou2() {
   return `<div class="feed">
     <form id="feedSearch" class="fsearch"><input id="feedQ" type="search" placeholder="Pesquisar livros ou autores…" autocomplete="off"><button class="btn primary" type="submit">Buscar</button></form>
     <div class="stories">${stories}</div>
-    ${feed.error ? `<div class="card muted small">${esc(feed.error)}</div>` : ''}
+    ${feed.error ? `<div class="fonte-erro"><span>⚠️ ${esc(feed.error)}</span><button class="btn sm" data-x="prefresh">Tentar de novo</button></div>` : ''}
     ${feed.items.map(postHtml).join('')}
     ${feed.status === 'loading' ? '<p class="empty">Montando seu feed…</p>' : ''}
     ${feed.status === 'done' && feed.filter === 'saved' && !feed.items.length ? '<div class="card empty">Você ainda não salvou nada. Toque em 🔖 Salvar nos posts.</div>' : ''}
@@ -2698,19 +2761,37 @@ function libResults() {
   ${lib.error ? `<div class="card empty">${esc(lib.error)}<br><br><button class="btn" data-x="libretry">Tentar de novo</button></div>` : ''}
   ${lib.items.length ? `<h3 class="sechead">${q ? 'Resultados' : 'Em alta na biblioteca'}${lib.total ? ` <span class="muted small">(${lib.total.toLocaleString('pt-BR')})</span>` : ''}</h3><div class="srows">${lib.items.map(resRow).join('')}</div>` : ''}
   ${lib.loading ? '<p class="empty">Buscando…</p>' : ''}
-  ${!lib.loading && !lib.error && !lib.items.length ? `<div class="card empty">${q ? 'Nada com essa busca no Projeto Gutenberg.' : 'Nenhum livro encontrado. Tente outro título, o sobrenome do autor ou outro idioma.'}</div>` : ''}
+  ${!lib.loading && lib.gutErr ? `<div class="fonte-erro"><span>⚠️ Projeto Gutenberg: ${esc(lib.gutErr)}</span><button class="btn sm" data-x="libretry">Tentar de novo</button></div>` : ''}
+  ${!lib.loading && !lib.error && !lib.gutErr && !lib.items.length ? `<div class="card empty">${q ? 'Nada com essa busca no Projeto Gutenberg.' : 'Nenhum livro encontrado. Tente outro título, o sobrenome do autor ou outro idioma.'}</div>` : ''}
   ${lib.hasMore && !lib.loading ? '<p class="center"><button class="btn" data-x="libmore">Carregar mais</button></p>' : ''}
-  ${q ? extraRows('📜 Na Wikisource', 'Textos revisados por voluntários, com muitos clássicos brasileiros e portugueses.', lib.extra && lib.extra.ws) +
-    extraRows('🏛️ No Internet Archive', 'Livros digitalizados de bibliotecas do mundo todo. O texto vem do escaneamento das páginas e pode ter pequenos erros.', lib.extra && lib.extra.ia) +
-    extraRows('📚 Na Open Library', 'Catálogo de milhões de livros; aqui aparecem só os de domínio público, com o escaneamento livre para ler.', lib.extra && lib.extra.ol) +
-    (langsBusca().includes('en') ? extraRows('✒️ Na Standard Ebooks', 'Clássicos em inglês revisados um a um, com texto limpo e bonito.', lib.extra && lib.extra.se) : '') : ''}`;
+  ${q ? extraRows('📜 Na Wikisource', 'Textos revisados por voluntários, com muitos clássicos brasileiros e portugueses.', 'ws') +
+    extraRows('🏛️ No Internet Archive', 'Livros digitalizados de bibliotecas do mundo todo. O texto vem do escaneamento das páginas e pode ter pequenos erros.', 'ia') +
+    extraRows('📚 Na Open Library', 'Catálogo de milhões de livros; aqui aparecem só os de domínio público, com o escaneamento livre para ler.', 'ol') +
+    (langsBusca().includes('en') ? extraRows('✒️ Na Standard Ebooks', 'Clássicos em inglês revisados um a um, com texto limpo e bonito.', 'se') : '') : ''}`;
 }
-function extraRows(tit, desc, l) {
-  if (lib.extraLoading) return `<h3 class="sechead">${tit}</h3><p class="empty">Procurando…</p>`;
-  if (!lib.extra) return '';
-  if (l === null) return `<h3 class="sechead">${tit}</h3><p class="muted small">Não consegui procurar nesta biblioteca agora. Tente de novo daqui a pouco.</p>`;
-  return `<h3 class="sechead">${tit}${l.length ? ` <span class="muted small">(${l.length})</span>` : ''}</h3><p class="muted small" style="margin:-.2rem 0 .6rem">${desc}</p>` +
+/* cada biblioteca mostra o próprio estado: procurando, resultados, nada encontrado ou erro com "tentar de novo" */
+function extraRows(tit, desc, k) {
+  const ex = lib.extra || {};
+  if (!(k in ex)) return '';
+  let l = ex[k];
+  const cab = n => `<h3 class="sechead">${tit}${n ? ` <span class="muted small">(${n})</span>` : ''}</h3>`;
+  if (l === undefined) return cab() + `<p class="empty fonte-carrega"><span class="qz-spin pequeno"></span> Procurando…</p>`;
+  if (l === null) return cab() + `<div class="fonte-erro"><span>⚠️ ${esc((lib.extraErr || {})[k] || 'Não consegui procurar nesta biblioteca agora.')}</span><button class="btn sm" data-x="libfonte" data-id="${k}">Tentar de novo</button></div>`;
+  if (k === 'ol' && Array.isArray(ex.ia)) { const jaIA = new Set(ex.ia.map(b => b.gid)); l = l.filter(b => !jaIA.has(b.gid)); }
+  return cab(l.length) + `<p class="muted small" style="margin:-.2rem 0 .6rem">${desc}</p>` +
     (l.length ? `<div class="srows">${l.map(resRow).join('')}</div>` : '<p class="muted small">Nada encontrado aqui.</p>');
+}
+const FONTES_BUSCA = { ws: (q, L) => buscaWikisource(q, L), ia: (q, L) => buscaArchive(q, L), ol: (q, L) => buscaOpenLibrary(q, L), se: (q, L) => buscaStandard(q, L) };
+// busca numa biblioteca só; cada uma tem o próprio tempo limite e não espera as outras
+function buscaFonte(k, q, my) {
+  if (k === 'se' && !langsBusca().includes('en')) return;
+  lib.extra = lib.extra || {}; lib.extraErr = lib.extraErr || {};
+  lib.extra[k] = undefined; delete lib.extraErr[k];
+  const limite = new Promise((_, nao) => setTimeout(() => nao(new Error('A biblioteca demorou demais para responder.')), 45000));
+  Promise.race([FONTES_BUSCA[k](q, langsBusca()), limite])
+    .then(r => { if (my !== lib.req) return; lib.extra[k] = Array.isArray(r) ? r : []; })
+    .catch(e => { if (my !== lib.req) return; lib.extra[k] = null; lib.extraErr[k] = e.message; })
+    .finally(() => { if (my === lib.req) libPaint(); });
 }
 function libPaint() {
   if (view !== 'library') return;
@@ -2727,15 +2808,13 @@ libSearch = async function (reset) {
     if (langs) params.languages = langs;
     if (lib.topic) params.topic = lib.topic;
     if (lib.page === 1) {
-      lib.extra = null; lib.extraLoading = false;
+      lib.extra = null; lib.extraErr = {}; lib.extraLoading = false; lib.gutErr = '';
       const q = lib.q.trim();
-      if (q) {
-        lib.extraLoading = true;
-        buscaExtras(q, langsBusca()).then(x => { if (my === lib.req) { lib.extra = x; lib.extraLoading = false; libPaint(); } });
-      }
+      if (q) { lib.extra = {}; Object.keys(FONTES_BUSCA).forEach(k => buscaFonte(k, q, my)); }
     }
     let data = { results: [] };
-    try { data = await gutendex(params); } catch (e) { if (!lib.q.trim()) throw e; }
+    // o Gutenberg também é só mais uma fonte: se falhar numa busca, as outras bibliotecas continuam aparecendo
+    try { data = await gutendex(params); lib.gutErr = ''; } catch (e) { if (!lib.q.trim()) throw e; lib.gutErr = e.message; }
     if (my !== lib.req) return;
     lib.items = lib.items.concat((data.results || []).map(normBook).filter(b => b.textUrl));
     lib.hasMore = !!data.next; lib.total = data.count || 0;
@@ -2860,6 +2939,9 @@ dialog[open]::backdrop{animation:fade .28s}
 .card.book.withcov .bcov .cover{margin:0}
 .card.book.withcov>.bmain{min-width:0}
 /* carregando */
+.fonte-erro{display:flex;gap:.6rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.7rem .85rem;margin:.3rem 0 .8rem;border-radius:12px;background:color-mix(in srgb,#c0392b 9%,transparent);font-size:.9rem}
+.fonte-carrega{display:flex;align-items:center;gap:.5rem;justify-content:center}
+.qz-spin.pequeno{width:16px;height:16px;border-width:2px}
 .skel{padding:.9rem 1rem}
 .sk{height:12px;border-radius:8px;margin:.65rem 0;background:linear-gradient(90deg,var(--track) 25%,color-mix(in srgb,var(--track) 45%,var(--card)) 50%,var(--track) 75%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
