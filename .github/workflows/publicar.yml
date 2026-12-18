@@ -59,6 +59,9 @@ jobs:
             ID=$($W d1 list --json | python3 -c "import json,sys; print(next(d['uuid'] for d in json.load(sys.stdin) if d['name']=='paginas-social'))")
           fi
           sed -i "s/COLOCADO_PELO_GITHUB_ACTIONS/$ID/" wrangler.toml
+          # a IA da versão web chama o intermediário de IA (outro Worker desta conta) por ligação direta
+          IA_NOME=$(printf '%s' "$IA_PROXY_URL" | sed -nE 's#^(https?://)?([^./]+)\.[^/]*workers\.dev.*#\2#p')
+          if [ -n "$IA_NOME" ]; then printf '\n[[services]]\nbinding = "IA"\nservice = "%s"\n' "$IA_NOME" >> wrangler.toml; echo "ligação direta com o Worker da IA"; fi
           $W d1 execute paginas-social --remote --file schema.sql --yes
           $W deploy | tee deploy.log
           URL=$(grep -o 'https://[a-zA-Z0-9.-]*workers\.dev' deploy.log | head -1)
@@ -72,10 +75,19 @@ jobs:
           sleep 10
           R=$(curl -s -m 60 -w ' [HTTP %{http_code}]' "$URL/web/proxy?u=https%3A%2F%2Fgutendex.com%2Fbooks%2F%3Fsearch%3Dalice" || true)
           echo "$R" | grep -q '"count"' && echo "ponte da versão web para as bibliotecas: ok" || echo "::warning::a ponte da versão web para as bibliotecas não respondeu: $(echo "$R" | head -c 400)"
+          R=$(curl -s -m 60 -w ' [HTTP %{http_code}]' "$URL/web/proxy?u=https%3A%2F%2Fwww.gutenberg.org%2Fcache%2Fepub%2F11%2Fpg11.txt" | head -c 300 || true)
+          echo "$R" | grep -qi 'alice' && echo "ponte da versão web para o texto do Gutenberg: ok" || echo "::warning::a ponte não trouxe o texto do Gutenberg: $(echo "$R" | head -c 300)"
           R=$(curl -s -m 60 -w ' [HTTP %{http_code}]' -X POST "$URL/web/ia" -H 'Content-Type: application/json' -d '{"text":"sobranceiro","context":"olhou sobranceiro para todos","title":"Teste","author":"Teste"}' || true)
           echo "$R" | grep -q '"text"' && echo "IA da versão web: ok" || echo "::warning::a IA da versão web não respondeu: $(echo "$R" | head -c 400)"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Comunidade publicada em $URL"
+      - name: Bibliotecas que o iPad consegue ler direto (CORS)
+        continue-on-error: true
+        run: |
+          for u in "https://gutendex.com/books/?search=alice" "https://openlibrary.org/search.json?q=alice&limit=1" "https://archive.org/advancedsearch.php?q=alice&fl%5B%5D=identifier&rows=1&output=json" "https://pt.wikisource.org/w/api.php?action=query&format=json&list=search&srsearch=alice&origin=*" "https://standardebooks.org/ebooks?query=alice"; do
+            h=$(curl -s -m 20 -o /dev/null -D - -H 'Origin: https://limabat.github.io' "$u" | tr -d '\r' | grep -i '^access-control-allow-origin' || true)
+            echo "$u -> ${h:-sem CORS (vai pelo servidor)}"
+          done
       - name: Gerar a versão web (teste)
         run: python3 ferramentas/preparar.py >/dev/null && SOCIAL_URL=https://exemplo.workers.dev python3 ferramentas/web.py build/web && node --check ferramentas/web/ponte.js && node --check ferramentas/web/sw.js
       - name: Aviso

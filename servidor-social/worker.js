@@ -477,11 +477,14 @@ async function webIa(req, env) {
   const base = /^https?:\/\//i.test(env.IA_PROXY_URL) ? env.IA_PROXY_URL.replace(/\/+$/, '') : 'https://' + env.IA_PROXY_URL.replace(/\/+$/, '');
   let r, j = {};
   try {
-    r = await fetch(base + '/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Token': env.IA_PROXY_TOKEN, 'X-App-Versao': 'paginas-web' },
+    // o intermediário de IA também é um Worker desta conta: um Worker não pode chamar outro pelo workers.dev (erro 1042),
+    // então vai pela ligação direta (service binding "IA") quando ela existe
+    const ir = env.IA ? (u, o) => env.IA.fetch(u, o) : fetch;
+    r = await ir(base + '/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Token': env.IA_PROXY_TOKEN, 'X-App-Versao': 'paginas-web' },
       body: JSON.stringify({ sistema: sys, mensagens: [{ role: 'user', content: usr }] }) });
     j = await r.json().catch(() => ({}));
   } catch (e) { return json({ error: 'Não consegui falar com a IA. Confira a internet e tente de novo.' }, 502); }
-  if (!r.ok || !j.texto) return json({ error: j.erro || 'A IA não respondeu agora. Tente de novo em instantes.' }, 502);
+  if (!r.ok || !j.texto) { console.log('IA web: HTTP', r.status, JSON.stringify(j).slice(0, 300)); return json({ error: j.erro || 'A IA não respondeu agora. Tente de novo em instantes.', status: r.status }, 502); }
   return json({ text: j.texto });
 }
 

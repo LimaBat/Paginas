@@ -36,9 +36,21 @@
   }
   var js = function (o, status) { return resp(JSON.stringify(o), status); };
   var ORIG = window.fetch.bind(window);
-  function ponte(u) {
+  function pelaPonte(u) {
     if (!SOCIAL || SOCIAL.charAt(0) === '_') return Promise.reject(new Error('A versão web ainda não está ligada ao servidor do Páginas.'));
     return ORIG(SOCIAL + '/web/proxy?u=' + encodeURIComponent(u)).catch(function () { throw new Error('Sem conexão com a internet.'); });
+  }
+  // primeiro tenta direto do aparelho (alguns sites bloqueiam servidores, mas liberam navegadores);
+  // se o site não deixar (CORS), vai pelo servidor do Páginas
+  var semDireto = { 'www.gutenberg.org': 1, 'gutenberg.org': 1 };
+  function ponte(u) {
+    var url;
+    try { url = new URL(u); } catch (e) { return pelaPonte(u); }
+    if (/wikisource\.org$/.test(url.hostname) && /api\.php$/.test(url.pathname) && !url.searchParams.has('origin')) url.searchParams.set('origin', '*');
+    if (semDireto[url.hostname] || /\.us\.archive\.org$/.test(url.hostname) || /\/download\//.test(url.pathname)) return pelaPonte(u);
+    return ORIG(url.toString(), { mode: 'cors', credentials: 'omit' })
+      .then(function (r) { if (r.ok) return r; throw new Error('HTTP ' + r.status); })
+      .catch(function () { semDireto[url.hostname] = 1; return pelaPonte(u); });
   }
   function repassa(r) {
     return r.text().then(function (t) {
