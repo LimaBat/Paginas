@@ -69,9 +69,11 @@ jobs:
             printf '%s' "$IA_PROXY_URL" | $W secret put IA_PROXY_URL >/dev/null
             printf '%s' "$IA_PROXY_TOKEN" | $W secret put IA_PROXY_TOKEN >/dev/null
           fi
-          sleep 5
-          curl -sf "$URL/web/proxy?u=https%3A%2F%2Fgutendex.com%2Fbooks%2F%3Fsearch%3Dalice" | grep -q '"count"' && echo "ponte da versão web para as bibliotecas: ok" || echo "::warning::a ponte da versão web para as bibliotecas não respondeu"
-          curl -sf -X POST "$URL/web/ia" -H 'Content-Type: application/json' -d '{"text":"sobranceiro","context":"olhou sobranceiro para todos","title":"Teste","author":"Teste"}' | grep -q '"text"' && echo "IA da versão web: ok" || echo "::warning::a IA da versão web não respondeu"
+          sleep 10
+          R=$(curl -s -m 60 -w ' [HTTP %{http_code}]' "$URL/web/proxy?u=https%3A%2F%2Fgutendex.com%2Fbooks%2F%3Fsearch%3Dalice" || true)
+          echo "$R" | grep -q '"count"' && echo "ponte da versão web para as bibliotecas: ok" || echo "::warning::a ponte da versão web para as bibliotecas não respondeu: $(echo "$R" | head -c 400)"
+          R=$(curl -s -m 60 -w ' [HTTP %{http_code}]' -X POST "$URL/web/ia" -H 'Content-Type: application/json' -d '{"text":"sobranceiro","context":"olhou sobranceiro para todos","title":"Teste","author":"Teste"}' || true)
+          echo "$R" | grep -q '"text"' && echo "IA da versão web: ok" || echo "::warning::a IA da versão web não respondeu: $(echo "$R" | head -c 400)"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Comunidade publicada em $URL"
       - name: Gerar a versão web (teste)
