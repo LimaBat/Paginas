@@ -646,7 +646,7 @@ try {
     elseif ($path -eq '/api/arquivo') {
       # PDFs importados pela pessoa: guardados em arquivos\ (enviados em partes de ate 8 MB)
       $id = [string]$q['id']
-      if ($id -notmatch '^[A-Za-z0-9_\-]{4,60}\.pdf$') { Send-Json $ctx 400 '{"error":"arquivo invalido"}'; return }
+      if ($id -notmatch '^[A-Za-z0-9_\-]{4,60}\.(pdf|mp3|ogg|oga|m4a|aac|wav|opus|flac|webm)$') { Send-Json $ctx 400 '{"error":"arquivo invalido"}'; return }
       $arqDir = Join-Path $dir 'arquivos'
       if (-not (Test-Path -LiteralPath $arqDir)) { [void](New-Item -ItemType Directory -Path $arqDir) }
       $f = Join-Path $arqDir $id
@@ -665,7 +665,9 @@ try {
         return
       }
       if (-not (Test-Path -LiteralPath $f)) { Send-Json $ctx 404 '{"error":"Este PDF nao esta neste aparelho."}'; return }
-      Send-Bytes $ctx 200 'application/pdf' ([IO.File]::ReadAllBytes($f))
+      $tipoArq = 'application/pdf'
+      if ($id -notmatch '\.pdf$') { $tipoArq = 'audio/' + (($id -split '\.')[-1] -replace '^(mp3)$', 'mpeg' -replace '^(m4a)$', 'mp4' -replace '^(oga|opus)$', 'ogg') }
+      Send-Bytes $ctx 200 $tipoArq ([IO.File]::ReadAllBytes($f))
     }
     elseif ($path -eq '/api/book') {
       # livros de várias bibliotecas: Gutenberg (número), Wikisource (ws:...) e Internet Archive (ia:...)
@@ -3010,8 +3012,32 @@ html[data-virada=virar] .rbody article,html[data-virada=nenhuma] .rbody article{
 .voc-toca{font-size:.85rem;color:var(--accent);margin-top:.6rem}
 .pdffig{margin:1.2em auto;text-align:center}
 .pdffig canvas{max-width:100%;border-radius:6px;background:#fff;box-shadow:0 6px 20px -10px rgba(0,0,0,.4)}
+.pdffig.inteira canvas{max-height:78vh;width:auto!important;box-shadow:none;background:transparent}
 .pdffig figcaption{font-size:.78rem;color:var(--rmut);margin-top:.35rem;font-family:var(--ui)}
 html.tela-cheia .reader .rhead{padding-top:.4rem}
+.som-p .som-play{display:flex;gap:12px;align-items:center;margin:6px 0 10px}
+.som-bt{flex:none;width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:1.1rem;font-weight:700;cursor:pointer;box-shadow:0 8px 20px -8px var(--accent)}
+.som-bt.on{background:var(--ink);color:var(--card)}
+.som-play b{display:block}.som-play small{display:flex;gap:6px;align-items:center}
+.som-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.som-chips button{display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;font-size:.8rem;padding:.55rem .2rem;border-radius:12px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.som-chips button span{font-size:1.25rem}
+.som-chips button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:700}
+.som-p .som-vol{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;margin-top:6px;font-size:.85rem;color:var(--muted)}
+.som-vol input{flex:1;accent-color:var(--accent)}
+.som-vol i{display:none}
+.som-p .btn.sm{margin-top:6px;width:100%}
+.som-resta{color:var(--accent);text-transform:none;letter-spacing:0}
+.som-mini{position:fixed;left:14px;bottom:14px;z-index:80;display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px -10px rgba(0,0,0,.45)}
+.som-mini button{font:inherit;font-size:.95rem;border:0;background:none;color:var(--ink);padding:.45rem .7rem;border-radius:999px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.som-mini button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.som-ondas{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
+.som-ondas i{width:3px;background:var(--accent);border-radius:2px;animation:somOnda 1s ease-in-out infinite}
+.som-ondas i:nth-child(2){animation-delay:.2s}.som-ondas i:nth-child(3){animation-delay:.4s}
+@keyframes somOnda{0%,100%{height:3px}50%{height:12px}}
+#reader:not([hidden]) ~ #sommini{display:none}
+.rhead .btn.sm.on{border-color:var(--accent);color:var(--accent)}
+@media(max-width:560px){.som-mini{bottom:76px}}
 .pdfpg{display:flex;justify-content:center;margin:0 auto}
 .pdfpg canvas{max-width:100%;background:#fff;border-radius:4px;box-shadow:0 6px 24px -10px rgba(0,0,0,.45)}
 .pdfv{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--rbg);color:var(--rink)}
@@ -5304,6 +5330,7 @@ setTimeout(function inicioTr() {
 <script>
 /* ============ Livros em PDF: importar, moldar ao leitor do Páginas e ver as páginas originais ============ */
 const PDFX = { lib: null, docs: {} };
+const PDF_VER = 3;   // sobe quando a forma de moldar o PDF melhora (2: ilustrações; 3: páginas visuais)
 
 // o pdf.js vem embutido no app (sem internet) e só é carregado na primeira vez que um PDF é usado
 async function pdfLib() {
@@ -5359,10 +5386,13 @@ function pdfFiguras(ops, page) {
   const O = PDFX.lib.OPS, figs = [];
   const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
   let ctm = [1, 0, 0, 1, 0, 0]; const pilha = [];
+  let desenhos = 0;
+  const pintura = new Set([O.fill, O.eoFill, O.stroke, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke, O.closeStroke, O.shadingFill].filter(x => x !== undefined));
   const [vx0, vy0, vx1, vy1] = page.view, W = vx1 - vx0, H = vy1 - vy0;
   const img = new Set([O.paintImageXObject, O.paintInlineImageXObject, O.paintImageXObjectRepeat, O.paintJpegXObject].filter(x => x !== undefined));
   for (let i = 0; i < ops.fnArray.length; i++) {
     const f = ops.fnArray[i], a = ops.argsArray[i];
+    if (pintura.has(f)) { desenhos++; continue; }
     if (f === O.save) pilha.push(ctm);
     else if (f === O.restore) ctm = pilha.pop() || [1, 0, 0, 1, 0, 0];
     else if (f === O.transform) ctm = mul(ctm, a);
@@ -5378,7 +5408,9 @@ function pdfFiguras(ops, page) {
     }
   }
   const vistos = new Set();
-  return figs.filter(g => { const k = g.b.map(v => v.toFixed(3)).join(); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 6);
+  const lista = figs.filter(g => { const k = g.b.map(v => v.toFixed(3)).join(); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 6);
+  lista.desenhos = desenhos;
+  return lista;
 }
 async function pdfLinhas(page, comEstilo) {
   const tc = await page.getTextContent();
@@ -5411,7 +5443,7 @@ async function pdfLinhas(page, comEstilo) {
     return { txt, y: L.y, x0: L.its[0].x, x1, t: tam };
   }).filter(l => l.txt);
   const res = linhasFeitas;
-  res.figs = figs;
+  res.figs = figs; res.desenhos = figs.desenhos || 0;
   return res;
 }
 const pdfNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[*_]/g, '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
@@ -5437,11 +5469,14 @@ async function pdfExtrai(doc, progresso) {
   const ruido = l => /^[\s#ivxlcdm.\-–—|/]*$/i.test(pdfNorm(l.txt)) || /^(p[áa]g(ina)?|page)\s*#/i.test(pdfNorm(l.txt));
   paginas.forEach((ls, i) => {
     const corta = (l, j) => (j < 2 || j >= ls.length - 2) && (N >= 4 && conta[pdfNorm(l.txt)] >= lim || ruido(l));
-    const figs = ls.figs || [];
+    const figs = ls.figs || [], desenhos = ls.desenhos || 0;
     paginas[i] = ls.filter((l, j) => !corta(l, j));
+    paginas[i].desenhos = desenhos;
     // uma imagem do tamanho da página inteira atrás do texto é fundo, não ilustração
     const letras = paginas[i].reduce((a, l) => a + l.txt.length, 0);
     paginas[i].figs = figs.filter(g => !((g.b[2] - g.b[0]) * (g.b[3] - g.b[1]) > 0.8 && letras > 400));
+    // página visual: pouco texto e muito desenho (capa, título desenhado, mapa, ilustração vetorial) entra inteira
+    paginas[i].visual = letras < 350 && (desenhos >= 25 || (paginas[i].figs.length && letras < 120));
   });
   // medidas do corpo do texto
   const todas = paginas.flat();
@@ -5475,7 +5510,13 @@ async function pdfExtrai(doc, progresso) {
     mapa.push(out.length + par.length);
     const titulos = (caps[pi] || []).filter(Boolean);
     let pulaTitulo = new Set();
-    if (titulos.length) fechaPar();
+    if (titulos.length || ls.visual) fechaPar();
+    if (ls.visual) {
+      titulos.forEach(t => { out += '## ' + t.replace(/\s+/g, ' ') + '\n\n'; });
+      out += `[[fig:${pi + 1}:0,0,1,1]]\n\n`;
+      ant = null;
+      return;
+    }
     titulos.forEach(t => {
       const nt = pdfNorm(t), j = ls.findIndex((l, k) => k < 4 && (pdfNorm(l.txt) === nt || nt.startsWith(pdfNorm(l.txt)) && pdfNorm(l.txt).length > 3));
       if (j >= 0) pulaTitulo.add(j);
@@ -5562,6 +5603,7 @@ async function importarPdf(file) {
     const doc = await pdfAbre(bytes.slice(), nomeArq);
     let titulo = '', autor = '';
     try { const m = await doc.getMetadata(); titulo = String((m.info && m.info.Title) || '').trim(); autor = String((m.info && m.info.Author) || '').trim(); } catch (e) {}
+    if (/^(anonymous|unknown|desconhecido|an[ôo]nimo|user|usu[áa]rio|admin(istrador)?|owner|author|autor)$/i.test(autor)) autor = '';
     if (!titulo || /^(untitled|sem t[ií]tulo|microsoft word|documento?\d*)/i.test(titulo) || /\.(docx?|pdf|indd|qxd)$/i.test(titulo)) titulo = nomeArq.replace(/[_]+/g, ' ').trim();
     const N = doc.numPages;
     const ex = await pdfExtrai(doc, (p, n) => pdfProgresso('Moldando o livro ao Páginas…', `Lendo a página ${p} de ${n}`, 5 + p / n * 80));
@@ -5579,7 +5621,7 @@ async function importarPdf(file) {
       ok: 'Pôr na estante', nao: null, campos: [{ rot: 'Título', valor: titulo, max: 160 }, { rot: 'Autor', valor: autor, max: 120 }] });
     const b = { id: 'f' + pid, gid: 'pdf:' + pid, title: (r && r[0].trim()) || titulo, author: (r && r[1].trim()) || autor, totalPages: 0, currentPage: 0, rp: 0,
       status: 'want', addedAt: new Date().toISOString(), finishedAt: null, rating: 0, note: '', lang: '', fonte: 'pdf', pdf: pid + '.pdf',
-      pdfPags: N, pdfMapa: ex.mapa, pdfLen: ex.total, soImagem: ex.soImagem || undefined };
+      pdfPags: N, pdfMapa: ex.mapa, pdfLen: ex.total, pdfVer: PDF_VER, soImagem: ex.soImagem || undefined };
     state.books.push(b);
     if (capa) { CV[b.gid] = capa; cvSave(); }
     shelfFilter = 'all'; view = 'shelf';
@@ -5637,7 +5679,8 @@ deleteBook = async function (id) {
 const _textoDoLivroPdf = textoDoLivro;
 textoDoLivro = async function (b, avisoFn) {
   if (b.fonte !== 'pdf') return _textoDoLivroPdf(b, avisoFn);
-  const ja = await livroCache(b.gid);
+  // PDFs importados antes das imagens no texto são moldados de novo (uma vez) para ganhar as ilustrações
+  const ja = (b.pdfVer || 1) >= PDF_VER ? await livroCache(b.gid) : '';
   if (ja) return ja;
   // o texto sumiu mas o PDF está aqui: molda de novo
   let bytes;
@@ -5646,7 +5689,7 @@ textoDoLivro = async function (b, avisoFn) {
   const doc = await pdfAbre(bytes, b.title);
   const ex = await pdfExtrai(doc, (p, n) => avisoFn && avisoFn(`Moldando o PDF ao Páginas… página ${p} de ${n}`));
   doc.destroy();
-  b.pdfMapa = ex.mapa; b.pdfLen = ex.total;
+  b.pdfMapa = ex.mapa; b.pdfLen = ex.total; b.pdfVer = PDF_VER;
   if (ex.soImagem) { b.soImagem = true; return ''; }
   try { await api('/api/book?gid=' + encodeURIComponent(b.gid), { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: ex.texto }); } catch (e) {}
   return ex.texto;
@@ -5690,7 +5733,7 @@ pageBody = function () {
     return `<div class="pdfpg" data-pg="${n}"><canvas></canvas></div>`;
   }
   return _pageBodyPdf().replace(/\*\*([^*<>\n]{1,300}?)\*\*/g, '<strong>$1</strong>')
-    .replace(/<p>\s*\[\[fig:(\d+):([\d.,]+)\]\]\s*<\/p>/g, '<figure class="pdffig" data-pg="$1" data-box="$2"><canvas></canvas><figcaption>Ilustração · página $1 do original</figcaption></figure>');
+    .replace(/<p>\s*\[\[fig:(\d+):([\d.,]+)\]\]\s*<\/p>/g, (m, n, box) => `<figure class="pdffig${box === '0,0,1,1' ? ' inteira' : ''}" data-pg="${n}" data-box="${box}"><canvas></canvas><figcaption>${box === '0,0,1,1' ? 'Página' : 'Ilustração · página'} ${n} do original</figcaption></figure>`);
 };
 // recorta a ilustração da página original do PDF, nítida
 async function pdfDesenhaFig(el, b) {
@@ -5707,7 +5750,20 @@ async function pdfDesenhaFig(el, b) {
   const tx = tmp.getContext('2d'); tx.fillStyle = '#fff'; tx.fillRect(0, 0, tmp.width, tmp.height);
   await page.render({ canvasContext: tx, viewport: v }).promise;
   const c = el.querySelector('canvas'); if (!c) return;
-  const sx = x0 * tmp.width, sy = t0 * tmp.height, sw = (x1 - x0) * tmp.width, sh = (t1 - t0) * tmp.height;
+  let sx = x0 * tmp.width, sy = t0 * tmp.height, sw = (x1 - x0) * tmp.width, sh = (t1 - t0) * tmp.height;
+  if (x0 === 0 && t0 === 0 && x1 === 1 && t1 === 1) {
+    // página inteira: corta as margens brancas para o desenho ocupar o espaço
+    const d = tx.getImageData(0, 0, tmp.width, tmp.height).data, Wp = tmp.width, Hp = tmp.height, passo = 3;
+    let a = Wp, b = Hp, c2 = -1, e2 = -1;
+    for (let y = 0; y < Hp; y += passo) for (let x = 0; x < Wp; x += passo) {
+      const k = (y * Wp + x) * 4;
+      if (d[k] < 235 || d[k + 1] < 235 || d[k + 2] < 235) { if (x < a) a = x; if (x > c2) c2 = x; if (y < b) b = y; if (y > e2) e2 = y; }
+    }
+    if (c2 > a && e2 > b) {
+      const m = Math.round(Math.min(Wp, Hp) * 0.02);
+      sx = Math.max(0, a - m); sy = Math.max(0, b - m); sw = Math.min(Wp, c2 + m) - sx; sh = Math.min(Hp, e2 + m) - sy;
+    }
+  }
   c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh));
   c.style.width = Math.round(sw / dpr) + 'px';
   c.getContext('2d').drawImage(tmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
@@ -5916,7 +5972,7 @@ document.addEventListener('keydown', e => {
 });
 const _voltarTC = window.paginasVoltar;
 window.paginasVoltar = function () {
-  for (const id of ['raa', 'rbuscaf', 'rcapsf']) { const f = document.getElementById(id); if (f) { f.remove(); return true; } }
+  for (const id of ['raa', 'rsom', 'rbuscaf', 'rcapsf']) { const f = document.getElementById(id); if (f) { f.remove(); return true; } }
   if (_voltarTC && _voltarTC()) return true;
   if (TC.on && tcAndroid() && (!R || $('#reader').hidden)) { telaCheia(false); return true; }
   return false;
@@ -6183,6 +6239,371 @@ closeReader = function () { ['raa', 'rbuscaf'].forEach(id => { const f = documen
 const _repaintPageK = repaintPage;
 repaintPage = function () { _repaintPageK(); buscaDestaca(); const art = document.querySelector('#rbody article'); if (art && R) art.classList.toggle('marcada', marcas().includes(R.idx)); };
 rAplicaPrefs();
+</script>
+<script>
+/* ============ Sons para ler: ambientes e música relaxante gerados no próprio app (sem internet) ============ */
+const SOM_AMB = [['chuva', '🌧️', 'Chuva'], ['mar', '🌊', 'Mar'], ['lareira', '🔥', 'Lareira'], ['floresta', '🌲', 'Floresta'], ['marrom', '🟤', 'Ruído marrom']];
+const SOM_MUS = [['piano', '🎹', 'Piano calmo'], ['atmosfera', '🌌', 'Atmosfera'], ['arquivo', '📁', 'Sua música']];
+const SOM = { ctx: null, master: null, camadas: { amb: null, mus: null }, buffers: {}, tocando: false, timer: 0, fimTimer: 0, carregando: '' };
+const somPrefs = () => (state.prefs.som = Object.assign({ amb: 'chuva', mus: '', vAmb: 0.7, vMus: 0.5, vol: 0.8, arq: null }, state.prefs.som || {}));
+const SR = 32000;
+
+/* ---- matéria-prima: ruídos ---- */
+function ruido(oc, tipo, seg) {
+  const n = Math.floor(seg * oc.sampleRate), b = oc.createBuffer(2, n, oc.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, ult = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      if (tipo === 'branco') d[i] = w * 0.5;
+      else if (tipo === 'rosa') {   // filtro de Paul Kellet
+        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852;
+        b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898;
+        d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11; b6 = w * 0.115926;
+      } else { ult = (ult + 0.02 * w) / 1.02; d[i] = ult * 3.5; }   // marrom
+    }
+  }
+  return b;
+}
+function fonte(oc, buf, destino, ganho, inicio) {
+  const s = oc.createBufferSource(); s.buffer = buf;
+  const g = oc.createGain(); g.gain.value = ganho == null ? 1 : ganho;
+  s.connect(g); g.connect(destino); s.start(inicio || 0);
+  return { s, g };
+}
+function filtro(oc, tipo, freq, q) { const f = oc.createBiquadFilter(); f.type = tipo; f.frequency.value = freq; if (q) f.Q.value = q; return f; }
+// eco de sala leve (rede de atrasos com realimentação): soa como reverb e é muito mais rápido de calcular que convolução
+function reverb(oc, seg) {
+  const ent = oc.createGain(), sai = oc.createGain(), fb = Math.min(0.86, 0.55 + seg * 0.09);
+  [0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0617].forEach((t, i) => {
+    const d = oc.createDelay(0.2), g = oc.createGain(), lp = filtro(oc, 'lowpass', 3800 - i * 300), p = oc.createStereoPanner();
+    d.delayTime.value = t; g.gain.value = fb; p.pan.value = i % 2 ? 0.6 : -0.6;
+    ent.connect(d); d.connect(lp); lp.connect(g); g.connect(d); lp.connect(p); p.connect(sai);
+  });
+  sai.gain.value = 0.22;
+  return { connect: x => sai.connect(x), entrada: ent, sai };
+}
+const ligaReverb = (de, rv) => de.connect(rv.entrada);
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+/* ---- cada ambiente é composto uma vez e depois toca em loop, sem emenda ---- */
+const COMPOSICOES = {
+  chuva(oc, T) {
+    const saida = oc.destination;
+    const chiado = filtro(oc, 'highpass', 600); const corte = filtro(oc, 'lowpass', 7500);
+    chiado.connect(corte); corte.connect(saida);
+    fonte(oc, ruido(oc, 'rosa', T), chiado, 0.55);
+    const fundo = filtro(oc, 'lowpass', 350); fundo.connect(saida);
+    fonte(oc, ruido(oc, 'marrom', T), fundo, 0.5);
+    // gotas batendo: cada uma é um "plic" curtinho (tom que cai rápido), escrito direto no som
+    const sr = oc.sampleRate, n = Math.floor(T * sr), gotas = oc.createBuffer(2, n, sr), L = gotas.getChannelData(0), Rr = gotas.getChannelData(1);
+    for (let t = 0; t < T; t += rnd(0.008, 0.05)) {
+      const i0 = Math.floor(t * sr), f = rnd(1800, 6000), dur = Math.floor(rnd(0.006, 0.022) * sr), v = rnd(0.04, 0.2), pan = rnd(-0.9, 0.9);
+      const gl = v * (1 - pan) / 2, gr = v * (1 + pan) / 2, w = 2 * Math.PI * f / sr;
+      for (let k = 0; k < dur && i0 + k < n; k++) {
+        const env = Math.exp(-6 * k / dur), x = (Math.sin(w * k * (1 - 0.3 * k / dur)) * 0.7 + (Math.random() * 2 - 1) * 0.3) * env;
+        L[i0 + k] += x * gl; Rr[i0 + k] += x * gr;
+      }
+    }
+    const fg = filtro(oc, 'highpass', 1200); fg.connect(saida); fonte(oc, gotas, fg, 1);
+  },
+  mar(oc, T) {
+    const saida = oc.destination, marrom = ruido(oc, 'marrom', T), rosa = ruido(oc, 'rosa', T);
+    [-0.5, 0.5].forEach((pan, k) => {
+      const lp = filtro(oc, 'lowpass', 300), g = oc.createGain(), p = oc.createStereoPanner();
+      p.pan.value = pan; lp.connect(g); g.connect(p); p.connect(saida);
+      fonte(oc, marrom, lp, 0.9);
+      const espuma = filtro(oc, 'highpass', 1500), ge = oc.createGain(); espuma.connect(ge); ge.connect(p);
+      fonte(oc, rosa, espuma, 0.35);
+      // ondas: sobem, quebram e recuam
+      let t = k * rnd(1.5, 3);
+      g.gain.setValueAtTime(0.15, 0); ge.gain.setValueAtTime(0, 0); lp.frequency.setValueAtTime(300, 0);
+      while (t < T) {
+        const sobe = rnd(2.5, 4), desce = rnd(4, 6.5);
+        g.gain.setTargetAtTime(rnd(0.7, 1), t, sobe / 3); lp.frequency.setTargetAtTime(rnd(1100, 1800), t, sobe / 3);
+        ge.gain.setTargetAtTime(rnd(0.25, 0.5), t + sobe * 0.8, 0.3);
+        g.gain.setTargetAtTime(0.14, t + sobe, desce / 3); lp.frequency.setTargetAtTime(280, t + sobe, desce / 3); ge.gain.setTargetAtTime(0, t + sobe + 0.4, desce / 4);
+        t += sobe + desce + rnd(0, 1.5);
+      }
+    });
+  },
+  lareira(oc, T) {
+    const saida = oc.destination;
+    const ronco = filtro(oc, 'lowpass', 220); ronco.connect(saida); fonte(oc, ruido(oc, 'marrom', T), ronco, 0.6);
+    const chama = filtro(oc, 'bandpass', 900, 0.6), gc = oc.createGain(); chama.connect(gc); gc.connect(saida); fonte(oc, ruido(oc, 'rosa', T), chama, 0.12);
+    for (let t = 0; t < T; t += 1.5) gc.gain.setTargetAtTime(rnd(0.5, 1.2), t, 0.6);
+    const estalo = ruido(oc, 'branco', 0.05);
+    for (let t = 0; t < T; t += rnd(0.03, 0.4)) {   // estalos da madeira
+      const forte = Math.random() < 0.08;
+      const f = filtro(oc, 'highpass', forte ? rnd(600, 1200) : rnd(1800, 4500)), p = oc.createStereoPanner(), g = oc.createGain();
+      p.pan.value = rnd(-0.6, 0.6); f.connect(p); p.connect(g); g.connect(saida);
+      const v = forte ? rnd(0.35, 0.6) : rnd(0.04, 0.2), dur = forte ? rnd(0.02, 0.05) : rnd(0.004, 0.015);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.001); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      const s = oc.createBufferSource(); s.buffer = estalo; s.connect(f); s.start(t);
+    }
+  },
+  floresta(oc, T) {
+    const saida = oc.destination;
+    const vento = filtro(oc, 'bandpass', 450, 0.7), gv = oc.createGain(); vento.connect(gv); gv.connect(saida); fonte(oc, ruido(oc, 'marrom', T), vento, 1.2);
+    for (let t = 0; t < T; t += rnd(3, 6)) { gv.gain.setTargetAtTime(rnd(0.15, 0.55), t, 1.5); vento.frequency.setTargetAtTime(rnd(300, 700), t, 2); }
+    const folhas = filtro(oc, 'highpass', 2500), gf = oc.createGain(); folhas.connect(gf); gf.connect(saida); fonte(oc, ruido(oc, 'rosa', T), folhas, 0.05);
+    for (let t = 0; t < T; t += rnd(2, 4)) gf.gain.setTargetAtTime(rnd(0.3, 1.2), t, 0.8);
+    const eco = reverb(oc, 1.8), ge = oc.createGain(); ge.gain.value = 0.6; eco.connect(ge); ge.connect(saida);
+    const cantos = [
+      [[2800, 3900], [3900, 3000]], [[4200, 4600], [4600, 4100], [4100, 4700]], [[2200, 2600]], [[3500, 2600], [3300, 2500]]
+    ];
+    for (let t = rnd(0.5, 2); t < T - 2; t += rnd(1.5, 5)) {   // passarinhos
+      const canto = cantos[Math.floor(Math.random() * cantos.length)], reps = 1 + Math.floor(Math.random() * 4), pan = rnd(-0.8, 0.8), vol = rnd(0.03, 0.09);
+      let u = t;
+      for (let r = 0; r < reps; r++) for (const [a, b] of canto) {
+        const o = oc.createOscillator(), g = oc.createGain(), p = oc.createStereoPanner(), d = rnd(0.06, 0.14);
+        o.type = 'sine'; o.frequency.setValueAtTime(a, u); o.frequency.exponentialRampToValueAtTime(b, u + d);
+        g.gain.setValueAtTime(0, u); g.gain.linearRampToValueAtTime(vol, u + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, u + d);
+        p.pan.value = pan; o.connect(g); g.connect(p); p.connect(saida); ligaReverb(p, eco);
+        o.start(u); o.stop(u + d + 0.02); u += d + rnd(0.02, 0.08);
+      }
+    }
+  },
+  marrom(oc, T) { const f = filtro(oc, 'lowpass', 700); f.connect(oc.destination); fonte(oc, ruido(oc, 'marrom', T), f, 0.75); },
+  piano(oc, T) {
+    const saida = oc.destination, sala = reverb(oc, 3.2), molhado = oc.createGain(), seco = oc.createGain(), suave = filtro(oc, 'lowpass', 3200);
+    molhado.gain.value = 1; seco.gain.value = 0.7;
+    suave.connect(seco); ligaReverb(suave, sala); sala.connect(molhado); seco.connect(saida); molhado.connect(saida);
+    const timbre = oc.createPeriodicWave(new Float32Array([0, 1, 0.45, 0.22, 0.12, 0.05, 0.03]), new Float32Array(7));
+    const escala = [0, 2, 4, 7, 9];   // pentatônica: nada desafina, tudo combina
+    const nota = (grau, oit) => 261.63 * Math.pow(2, oit - 4 + (escala[((grau % 5) + 5) % 5] + 12 * Math.floor(grau / 5)) / 12);
+    const toca = (f, t, v, dur) => {
+      [1, 1.0015].forEach((det, k) => {
+        const o = oc.createOscillator(), g = oc.createGain(), p = oc.createStereoPanner();
+        o.setPeriodicWave(timbre); o.frequency.value = f * det; p.pan.value = Math.max(-0.7, Math.min(0.7, (Math.log2(f / 261) * 0.5) + (k ? 0.1 : -0.1)));
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 0.5, t + 0.008); g.gain.exponentialRampToValueAtTime(v * 0.18, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+        o.connect(g); g.connect(p); p.connect(suave); o.start(t); o.stop(t + dur + 0.05);
+      });
+    };
+    const graves = [0, 5, 3, 4];   // baixo andando devagar
+    for (let t = 0, i = 0; t < T; t += 8, i++) toca(nota(graves[i % graves.length], 3) / 2, t + 0.05, 0.18, 7.5);
+    let g = 7;
+    for (let t = rnd(0.5, 1.5); t < T - 4; t += rnd(0.8, 2.6)) {
+      g = Math.max(3, Math.min(14, g + Math.round(rnd(-2.4, 2.4))));
+      toca(nota(g, 4), t, rnd(0.11, 0.2), rnd(3, 5.5));
+      if (Math.random() < 0.25) toca(nota(g - 2, 4), t + rnd(0.02, 0.12), rnd(0.07, 0.12), 4.5);
+    }
+  },
+  atmosfera(oc, T) {
+    const saida = oc.destination, sala = reverb(oc, 4), molhado = oc.createGain(); molhado.gain.value = 1.2; sala.connect(molhado); molhado.connect(saida);
+    const lp = filtro(oc, 'lowpass', 900, 0.4); lp.connect(saida); ligaReverb(lp, sala);
+    for (let t = 0; t < T; t += 4) lp.frequency.setTargetAtTime(rnd(600, 1300), t, 2);
+    const acordes = [[57, 60, 64, 67], [53, 57, 60, 64], [48, 55, 60, 64], [55, 59, 62, 67]];   // Am7, Fmaj7, C, G
+    const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+    const dur = T / 4;
+    acordes.forEach((ac, i) => {
+      const t0 = i * dur;
+      ac.forEach(m => [-6, 6].forEach(cents => {
+        const o = oc.createOscillator(), g = oc.createGain();
+        o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = cents;
+        g.gain.setValueAtTime(0, Math.max(0, t0 - 2)); g.gain.linearRampToValueAtTime(0.022, t0 + 2.5); g.gain.setValueAtTime(0.022, t0 + dur - 1); g.gain.linearRampToValueAtTime(0, t0 + dur + 2.5);
+        o.connect(g); g.connect(lp); o.start(Math.max(0, t0 - 2)); o.stop(Math.min(T + 3, t0 + dur + 3));
+      }));
+    });
+    // o primeiro acorde volta no fim, para o loop emendar
+    acordes[0].forEach(m => { const o = oc.createOscillator(), g = oc.createGain(); o.type = 'sawtooth'; o.frequency.value = hz(m); g.gain.setValueAtTime(0, T - 2); g.gain.linearRampToValueAtTime(0.022, T + 2.5); o.connect(g); g.connect(lp); o.start(T - 2); o.stop(T + 3); });
+  }
+};
+const DURACAO = { chuva: 20, mar: 36, lareira: 24, floresta: 40, marrom: 12, piano: 72, atmosfera: 40 };
+async function somCompoe(tipo) {
+  if (SOM.buffers[tipo]) return SOM.buffers[tipo];
+  const T = DURACAO[tipo], F = 2.5;   // F segundos a mais para o loop sem emenda
+  const oc = new OfflineAudioContext(2, Math.ceil((T + F) * SR), SR);
+  COMPOSICOES[tipo](oc, T + F);
+  const r = await oc.startRendering();
+  const n = Math.floor(T * SR), nf = Math.floor(F * SR);
+  const out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR });
+  let pico = 0;
+  for (let ch = 0; ch < 2; ch++) {
+    const src = r.getChannelData(ch), d = out.getChannelData(ch);
+    d.set(src.subarray(0, n));
+    for (let i = 0; i < nf; i++) { const a = i / nf; d[i] = src[i] * a + src[n + i] * (1 - a); }   // o fim se mistura no começo
+  }
+  // volume parecido entre todos os sons (pela energia média), sem passar do limite
+  let soma = 0, cont = 0;
+  for (let ch = 0; ch < 2; ch++) { const d = out.getChannelData(ch); for (let i = 0; i < n; i += 5) { soma += d[i] * d[i]; cont++; pico = Math.max(pico, Math.abs(d[i])); } }
+  const rms = Math.sqrt(soma / Math.max(1, cont)), alvo = ['piano', 'atmosfera'].includes(tipo) ? 0.06 : 0.1;
+  const k = Math.min(rms ? alvo / rms : 1, pico ? 0.92 / pico : 1);
+  for (let ch = 0; ch < 2; ch++) { const d = out.getChannelData(ch); for (let i = 0; i < n; i++) d[i] *= k; }
+  // guarda só o que está em uso (economiza memória no celular)
+  const usados = new Set([somPrefs().amb, somPrefs().mus, tipo]);
+  Object.keys(SOM.buffers).forEach(k => { if (!usados.has(k)) delete SOM.buffers[k]; });
+  SOM.buffers[tipo] = out;
+  return out;
+}
+
+/* ---- tocar, misturar e trocar com transição suave ---- */
+function somCtx() {
+  if (!SOM.ctx) {
+    SOM.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    SOM.master = SOM.ctx.createGain(); SOM.master.gain.value = 0;
+    const comp = SOM.ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 3;
+    SOM.master.connect(comp); comp.connect(SOM.ctx.destination);
+  }
+  return SOM.ctx;
+}
+function somVolMaster(rapido) { if (SOM.master) SOM.master.gain.setTargetAtTime(SOM.tocando ? somPrefs().vol : 0, SOM.ctx.currentTime, rapido ? 0.05 : 0.6); }
+function somPara(c, seg) {
+  if (!c) return;
+  const t = SOM.ctx.currentTime;
+  c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + seg);
+  setTimeout(() => { try { c.s && c.s.stop(); } catch (e) {} try { c.el && c.el.pause(); } catch (e) {} try { c.g.disconnect(); } catch (e) {} }, seg * 1000 + 100);
+}
+async function somCamada(qual) {
+  const p = somPrefs(), tipo = qual === 'amb' ? p.amb : p.mus, vol = qual === 'amb' ? p.vAmb : p.vMus;
+  const velha = SOM.camadas[qual]; SOM.camadas[qual] = null;
+  somPara(velha, 2);
+  if (!tipo || !SOM.tocando) { somMini(); return; }
+  const ctx = somCtx(), g = ctx.createGain(); g.gain.value = 0; g.connect(SOM.master);
+  const c = { tipo, g };
+  SOM.camadas[qual] = c;
+  try {
+    if (tipo === 'arquivo') {
+      if (!p.arq) throw new Error('Escolha um arquivo de música primeiro.');
+      SOM.carregando = 'Abrindo sua música…'; somPainel(true);
+      if (!SOM.urlArq || SOM.urlArqId !== p.arq.id) {
+        const r = await api('/api/arquivo?id=' + p.arq.id, { tempo: 120000 });
+        if (SOM.urlArq) URL.revokeObjectURL(SOM.urlArq);
+        SOM.urlArq = URL.createObjectURL(await r.blob()); SOM.urlArqId = p.arq.id;
+      }
+      const el = new Audio(SOM.urlArq); el.loop = true;
+      ctx.createMediaElementSource(el).connect(g);
+      c.el = el; await el.play();
+    } else {
+      SOM.carregando = 'Preparando ' + ([...SOM_AMB, ...SOM_MUS].find(x => x[0] === tipo) || ['', '', 'o som'])[2].toLowerCase() + '…'; somPainel(true);
+      const buf = await somCompoe(tipo);
+      if (SOM.camadas[qual] !== c) return;   // trocou enquanto preparava
+      const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(g); s.start(); c.s = s;
+    }
+    g.gain.linearRampToValueAtTime(vol, ctx.currentTime + 2.5);
+  } catch (e) {
+    SOM.camadas[qual] = null; toast(e.message || 'Não consegui tocar esse som.');
+  }
+  SOM.carregando = ''; somPainel(true); somMini();
+}
+async function somToca() {
+  const ctx = somCtx();
+  if (ctx.state === 'suspended') await ctx.resume();
+  SOM.tocando = true; somVolMaster();
+  await Promise.all([somCamada('amb'), somCamada('mus')]);
+}
+function somPausa() {
+  SOM.tocando = false; somVolMaster();
+  clearTimeout(SOM.timer); SOM.fimTimer = 0;
+  ['amb', 'mus'].forEach(q => { somPara(SOM.camadas[q], 1.2); SOM.camadas[q] = null; });
+  setTimeout(() => { if (!SOM.tocando && SOM.ctx) SOM.ctx.suspend(); }, 1500);
+  somPainel(true); somMini();
+}
+// desligar sozinho depois de um tempo (abaixando o volume devagar no último minuto)
+function somTimer(min) {
+  clearTimeout(SOM.timer); SOM.fimTimer = 0;
+  somPrefs().timer = min; Store.save(state);
+  if (min && SOM.tocando) {
+    SOM.fimTimer = Date.now() + min * 60000;
+    SOM.timer = setTimeout(() => {
+      if (!SOM.tocando) return;
+      SOM.master.gain.setTargetAtTime(0, SOM.ctx.currentTime, 15);
+      SOM.timer = setTimeout(somPausa, 55000);
+    }, Math.max(0, min * 60000 - 60000));
+  }
+  somPainel(true);
+}
+async function somArquivo(file) {
+  if (!file) return;
+  if (!/^audio\//.test(file.type) && !/\.(mp3|ogg|oga|m4a|aac|wav|opus|flac|webm)$/i.test(file.name)) { toast('Escolha um arquivo de áudio (mp3, m4a, ogg, wav…).'); return; }
+  if (file.size > 300 * 1024 * 1024) { toast('Arquivo grande demais (máximo 300 MB).'); return; }
+  const ext = (file.name.match(/\.(mp3|ogg|oga|m4a|aac|wav|opus|flac|webm)$/i) || [, 'mp3'])[1].toLowerCase();
+  const p = somPrefs(), id = 'som_' + Date.now().toString(36) + '.' + ext;
+  try {
+    SOM.carregando = 'Guardando sua música…'; somPainel(true);
+    await pdfGuarda(id, new Uint8Array(await file.arrayBuffer()));
+    if (p.arq) api('/api/arquivo?id=' + p.arq.id + '&apagar=1', { method: 'POST' }).catch(() => {});
+    p.arq = { id, nome: file.name.replace(/\.[^.]+$/, '') }; p.mus = 'arquivo'; Store.save(state);
+    SOM.carregando = '';
+    if (SOM.tocando) somCamada('mus'); else somToca();
+  } catch (e) { SOM.carregando = ''; somPainel(true); toast('Não consegui guardar a música: ' + e.message); }
+}
+
+/* ---- player discreto ---- */
+function somPainel(soAtualiza) {
+  let f = document.getElementById('rsom');
+  if (soAtualiza && !f) return;
+  if (!soAtualiza && f) { f.remove(); return; }
+  const p = somPrefs();
+  const chips = (lista, campo) => `<div class="som-chips">${lista.map(([k, ic, n]) => `<button class="${p[campo] === k ? 'on' : ''}" data-g="somesc" data-k="${campo}" data-v="${k}"><span>${ic}</span>${n}</button>`).join('')}<button class="${!p[campo] ? 'on' : ''}" data-g="somesc" data-k="${campo}" data-v=""><span>🔇</span>Nenhum</button></div>`;
+  const resta = SOM.fimTimer ? Math.max(0, Math.ceil((SOM.fimTimer - Date.now()) / 60000)) : 0;
+  const html = `<div class="qz-top"><span class="qz-tag">🎧 Sons para ler</span><span><button class="qz-x" data-g="somfecha" title="Minimizar" aria-label="Minimizar">—</button></span></div>
+    <div class="som-play"><button class="som-bt ${SOM.tocando ? 'on' : ''}" data-g="somplay" aria-label="${SOM.tocando ? 'Pausar' : 'Tocar'}">${SOM.tocando ? '❚❚' : '▶'}</button>
+      <div><b>${SOM.tocando ? [p.amb && (SOM_AMB.find(x => x[0] === p.amb) || [])[2], p.mus && (p.mus === 'arquivo' ? (p.arq ? p.arq.nome : 'Sua música') : (SOM_MUS.find(x => x[0] === p.mus) || [])[2])].filter(Boolean).join(' + ') || 'Silêncio' : 'Pausado'}</b>
+      <small class="muted">${SOM.carregando ? '<span class="qz-spin pequeno"></span> ' + esc(SOM.carregando) : 'Continua tocando enquanto você vira as páginas.'}</small></div></div>
+    <label class="som-vol">🔊 Volume<input type="range" min="0" max="1" step="0.01" value="${p.vol}" data-som="vol" aria-label="Volume geral"></label>
+    <div class="aa-l"><span>Ambiente</span>${chips(SOM_AMB, 'amb')}<label class="som-vol">Mais baixo<input type="range" min="0" max="1" step="0.01" value="${p.vAmb}" data-som="vAmb" aria-label="Volume do ambiente">Mais alto</label></div>
+    <div class="aa-l"><span>Música</span>${chips(SOM_MUS, 'mus')}<label class="som-vol">Mais baixo<input type="range" min="0" max="1" step="0.01" value="${p.vMus}" data-som="vMus" aria-label="Volume da música">Mais alto</label>
+      <button class="btn sm" data-g="somarq">📁 ${p.arq ? 'Trocar: ' + esc(p.arq.nome) : 'Escolher uma música sua'}</button></div>
+    <div class="aa-l"><span>Desligar sozinho ${resta ? `<b class="som-resta">· faltam ${resta} min</b>` : ''}</span><div class="aa-seg">${[[0, 'Não'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h']].map(([m, t]) => `<button class="${(p.timer || 0) === m ? 'on' : ''}" data-g="somtimer" data-v="${m}">${t}</button>`).join('')}</div></div>`;
+  if (f) { f.innerHTML = html; return; }
+  document.body.insertAdjacentHTML('beforeend', `<div id="rsom" class="rpainel som-p">${html}</div>`);
+}
+// mini player: aparece em qualquer tela enquanto o som toca
+function somMini() {
+  let m = document.getElementById('sommini');
+  if (!SOM.tocando) { if (m) m.remove(); return; }
+  if (!m) { document.body.insertAdjacentHTML('beforeend', '<div id="sommini" class="som-mini"></div>'); m = document.getElementById('sommini'); }
+  const p = somPrefs();
+  const ic = [p.amb && (SOM_AMB.find(x => x[0] === p.amb) || [])[1], p.mus && (SOM_MUS.find(x => x[0] === p.mus) || [])[1]].filter(Boolean).join('');
+  m.innerHTML = `<button data-g="sompainel" title="Sons para ler">${ic || '🎧'} <span class="som-ondas"><i></i><i></i><i></i></span></button><button data-g="somplay" title="Pausar">❚❚</button>`;
+}
+setInterval(() => { if (SOM.fimTimer && document.getElementById('rsom')) somPainel(true); }, 30000);
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-g]'); if (!el) return;
+  const g = el.dataset.g;
+  if (g === 'sompainel' || g === 'rsom') somPainel();
+  else if (g === 'somfecha') { const f = document.getElementById('rsom'); if (f) f.remove(); }
+  else if (g === 'somplay') { SOM.tocando ? somPausa() : somToca().then(() => { if (somPrefs().timer) somTimer(somPrefs().timer); }); somPainel(true); }
+  else if (g === 'somesc') {
+    const k = el.dataset.k, v = el.dataset.v, p = somPrefs();
+    if (v === 'arquivo' && !p.arq) { somEscolheArq(); return; }
+    p[k] = v; Store.save(state);
+    if (SOM.tocando) somCamada(k === 'amb' ? 'amb' : 'mus'); else somToca();
+    somPainel(true);
+  }
+  else if (g === 'somarq') somEscolheArq();
+  else if (g === 'somtimer') somTimer(Number(el.dataset.v));
+});
+function somEscolheArq() {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.m4a,.ogg,.wav,.opus,.flac';
+  i.onchange = () => somArquivo(i.files && i.files[0]); i.click();
+}
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.som; if (!k) return;
+  const p = somPrefs(), v = Number(e.target.value); p[k] = v;
+  if (SOM.ctx) {
+    if (k === 'vol') somVolMaster(true);
+    const c = SOM.camadas[k === 'vAmb' ? 'amb' : k === 'vMus' ? 'mus' : ''];
+    if (c) c.g.gain.setTargetAtTime(v, SOM.ctx.currentTime, 0.05);
+  }
+  clearTimeout(SOM.salva); SOM.salva = setTimeout(() => Store.save(state), 600);
+});
+// fechar o painel clicando fora (o som continua)
+document.addEventListener('pointerdown', e => { const f = document.getElementById('rsom'); if (f && !f.contains(e.target) && !e.target.closest('[data-g=rsom],[data-g=sompainel]')) f.remove(); });
+// botão 🎧 no topo do leitor
+const _renderPageSom = renderPage;
+renderPage = function () {
+  _renderPageSom();
+  const cab = document.querySelector('#reader .rhead');
+  if (cab && !cab.querySelector('[data-g=rsom]')) {
+    const b = document.createElement('button'); b.className = 'btn sm'; b.dataset.g = 'rsom'; b.title = 'Sons para ler: chuva, mar, lareira, piano…'; b.textContent = '🎧';
+    const ref = cab.querySelector('[data-g=raa]'); ref ? cab.insertBefore(b, ref) : cab.appendChild(b);
+  }
+  const b = cab && cab.querySelector('[data-g=rsom]'); if (b) b.classList.toggle('on', SOM.tocando);
+};
 </script>
 <!--PDFJS-->
 <script type="application/json" id="reflexoes">[{"t": "Pense numa opinião forte que você tem. Em que fatos ela se apoia, e quais desses fatos você já conferiu de verdade?", "a": ""}, {"t": "Qual foi a última vez que você mudou de ideia sobre algo importante? O que te convenceu?", "a": ""}, {"t": "Lembre de um personagem de quem você não gosta. Que motivos ele teria para agir como age, do ponto de vista dele?", "a": ""}, {"t": "Se alguém defendesse o oposto do que você pensa sobre um assunto, qual seria o melhor argumento dessa pessoa?", "a": ""}, {"t": "Uma notícia que te deixou indignado(a) esta semana: você leu a fonte original ou só o título?", "a": ""}, {"t": "O que você sabe hoje que, há cinco anos, acharia impossível de entender?", "a": ""}, {"t": "Qual pergunta você evita fazer a si mesmo(a)? Por quê?", "a": ""}, {"t": "Que livro mudou a forma como você vê alguma coisa? O que exatamente mudou?", "a": ""}, {"t": "Diferencie: o que você acredita porque pensou, e o que acredita porque sempre ouviu dizer?", "a": ""}, {"t": "Se você pudesse fazer uma única pergunta a um autor que já morreu, quem seria e o que perguntaria?", "a": ""}, {"t": "Que hábito pequeno, repetido por um ano, mudaria mais a sua vida?", "a": ""}, {"t": "Quando foi a última vez que você disse “não sei” sem medo? Saber que não sabe também é saber.", "a": ""}, {"t": "Uma história é contada de um ponto de vista. Como seria a última coisa que você leu contada por outro personagem?", "a": ""}, {"t": "O que torna um argumento convincente para você: a lógica, a emoção ou quem está falando?", "a": ""}, {"t": "Qual é a diferença entre ter informação e ter conhecimento?", "a": ""}, {"t": "Que ideia você já defendeu e hoje acha errada? O que isso ensina sobre as ideias que você defende agora?", "a": ""}, {"t": "Ler é conversar com alguém que não está aqui. Com quem você conversou hoje?", "a": ""}, {"t": "O que você faria diferente se ninguém nunca soubesse o que você fez?", "a": ""}, {"t": "Pense numa decisão recente. Você escolheu, ou só seguiu o que era mais fácil?", "a": ""}, {"t": "Que palavra você usa sempre sem saber exatamente o que ela significa? Que tal descobrir hoje?", "a": ""}, {"t": "Um bom leitor desconfia até do livro de que gosta. Qual trecho do seu livro atual você questionaria?", "a": ""}, {"t": "Se o mundo inteiro lesse um único livro, qual você escolheria? E qual seria o risco disso?", "a": ""}, {"t": "O que é mais difícil: aprender algo novo ou desaprender algo antigo?", "a": ""}, {"t": "Quando você discorda de alguém, você tenta entender ou tenta vencer?", "a": ""}, {"t": "Que assunto você acha chato? Será que é o assunto, ou o jeito como te apresentaram?", "a": ""}, {"t": "Escreva mentalmente uma frase sobre o seu dia que mereceria estar num livro.", "a": ""}, {"t": "Qual é a sua maior certeza? O que precisaria acontecer para você duvidar dela?", "a": ""}, {"t": "Liberdade é poder fazer qualquer coisa, ou poder escolher o que vale a pena fazer?", "a": ""}, {"t": "Uma pessoa pode ser boa e fazer algo errado? Pense num exemplo de um livro.", "a": ""}, {"t": "O que a sua leitura de hoje tem a ver com a sua vida? Toda história fala de alguém, mesmo que não pareça.", "a": ""}, {"t": "Se você explicasse o que está lendo para uma criança de dez anos, o que diria?", "a": ""}, {"t": "O que é justiça para você? E para o personagem do livro que está lendo?", "a": ""}, {"t": "Que voz falta na história que você está lendo? Quem não tem chance de falar?", "a": ""}, {"t": "Você lê para fugir do mundo ou para entendê-lo melhor? Os dois valem.", "a": ""}, {"t": "Que pergunta este dia deixou sem resposta?", "a": ""}, {"t": "Ser curioso é admitir que existe muito que não se sabe. O que você quer descobrir esta semana?", "a": ""}, {"t": "A primeira impressão sobre alguém costuma estar certa? Lembre de um personagem que te enganou.", "a": ""}, {"t": "Se você pudesse viver dentro de um livro por um dia, qual seria e o que faria?", "a": ""}, {"t": "Qual é a diferença entre uma opinião e um fato? Encontre um exemplo no que você leu hoje.", "a": ""}, {"t": "Por que algumas histórias de séculos atrás ainda falam com a gente hoje?", "a": ""}, {"t": "Conhece-te a ti mesmo.", "a": "Inscrição do templo de Apolo em Delfos"}, {"t": "Uma vida sem reflexão não vale a pena ser vivida.", "a": "Sócrates, segundo Platão"}, {"t": "Ninguém se banha duas vezes no mesmo rio.", "a": "Heráclito"}, {"t": "Penso, logo existo.", "a": "René Descartes"}, {"t": "O coração tem razões que a própria razão desconhece.", "a": "Blaise Pascal"}, {"t": "Não são as coisas que perturbam os homens, mas as opiniões que eles têm sobre elas.", "a": "Epicteto"}, {"t": "Não é porque as coisas são difíceis que não ousamos; é porque não ousamos que elas são difíceis.", "a": "Sêneca"}, {"t": "Enquanto adiamos, a vida passa.", "a": "Sêneca"}, {"t": "Ousa saber!", "a": "Horácio (lema adotado por Kant)"}, {"t": "Há mais coisas entre o céu e a terra, Horácio, do que sonha a tua filosofia.", "a": "William Shakespeare, Hamlet"}, {"t": "Não existe nada bom ou mau, mas o pensamento o faz assim.", "a": "William Shakespeare, Hamlet"}, {"t": "Quem tem um porquê para viver suporta quase qualquer como.", "a": "Friedrich Nietzsche"}, {"t": "Ao vencido, ódio ou compaixão; ao vencedor, as batatas.", "a": "Machado de Assis, Quincas Borba"}, {"t": "Mudam-se os tempos, mudam-se as vontades.", "a": "Luís de Camões"}, {"t": "Tudo vale a pena se a alma não é pequena.", "a": "Fernando Pessoa, Mensagem"}, {"t": "Ler é sonhar pela mão de outrem.", "a": "Fernando Pessoa, Livro do Desassossego"}, {"t": "Um país se faz com homens e livros.", "a": "Monteiro Lobato"}, {"t": "Todas as famílias felizes se parecem; cada família infeliz é infeliz à sua maneira.", "a": "Liev Tolstói, Anna Kariênina"}, {"t": "O essencial é invisível aos olhos.", "a": "Antoine de Saint-Exupéry, O Pequeno Príncipe"}, {"t": "Navegar é preciso; viver não é preciso.", "a": "Frase dos navegantes antigos, retomada por Fernando Pessoa"}]</script>

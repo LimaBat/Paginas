@@ -190,6 +190,11 @@ jobs:
           if ($ruimId -ne 'recusou') { throw "aceitou um nome de arquivo perigoso" }
           if (-not $h.Content.Contains('id="pdfjs-worker"')) { throw "o pdf.js nao foi embutido na pagina" }
           Write-Host "PDF: guardar em partes, ler, apagar e pdf.js embutido OK"
+          Invoke-RestMethod "$b/api/arquivo?t=$tk&id=som_teste.mp3&parte=0" -Method Post -Body $pdfA -ContentType 'application/octet-stream' | Out-Null
+          $somR = Invoke-WebRequest "$b/api/arquivo?t=$tk&id=som_teste.mp3" -UseBasicParsing
+          if ($somR.Headers['Content-Type'] -notlike 'audio/mpeg*') { throw "musica guardada voltou com o tipo errado: $($somR.Headers['Content-Type'])" }
+          Invoke-RestMethod "$b/api/arquivo?t=$tk&id=som_teste.mp3&apagar=1" -Method Post | Out-Null
+          Write-Host "Musica propria: guardar e tocar OK"
           # as buscas nas bibliotecas rodam em paralelo: com varias buscas lentas ao mesmo tempo, o app continua respondendo
           $urls = @('https://openlibrary.org/search.json?q=machado+de+assis&has_fulltext=true&limit=40', 'https://archive.org/advancedsearch.php?q=machado&fl%5B%5D=identifier&rows=50&output=json', 'https://pt.wikisource.org/w/api.php?action=query&list=search&srsearch=machado&format=json')
           $jobs = foreach ($x in $urls) { Start-Job -ArgumentList "$b/api/remote?t=$tk&u=$([Uri]::EscapeDataString($x))" { param($a) $w = [Diagnostics.Stopwatch]::StartNew(); try { $r = Invoke-WebRequest $a -UseBasicParsing -TimeoutSec 60; "$($r.StatusCode) $($r.Content.Length) bytes em $($w.ElapsedMilliseconds) ms" } catch { "erro: $($_.Exception.Message) em $($w.ElapsedMilliseconds) ms" } } }

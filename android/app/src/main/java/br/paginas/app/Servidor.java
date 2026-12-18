@@ -256,7 +256,7 @@ public class Servidor {
             case "/api/arquivo": {
                 // PDFs importados pela pessoa: guardados em arquivos/ (enviados em partes de até 8 MB)
                 String id = p.q.getOrDefault("id", "");
-                if (!id.matches("[A-Za-z0-9_\\-]{4,60}\\.pdf")) { enviarJson(out, 400, "{\"error\":\"arquivo invalido\"}"); break; }
+                if (!id.matches("[A-Za-z0-9_\\-]{4,60}\\.(pdf|mp3|ogg|oga|m4a|aac|wav|opus|flac|webm)")) { enviarJson(out, 400, "{\"error\":\"arquivo invalido\"}"); break; }
                 File dir = new File(pasta, "arquivos");
                 dir.mkdirs();
                 File f = new File(dir, id);
@@ -270,7 +270,9 @@ public class Servidor {
                     break;
                 }
                 if (!f.exists()) { enviarJson(out, 404, "{\"error\":\"Este PDF nao esta neste aparelho.\"}"); break; }
-                enviar(out, 200, "application/pdf", ler(f));
+                String ext = id.substring(id.lastIndexOf('.') + 1);
+                String tipo = ext.equals("pdf") ? "application/pdf" : "audio/" + (ext.equals("mp3") ? "mpeg" : ext.equals("m4a") ? "mp4" : ext.equals("oga") || ext.equals("opus") ? "ogg" : ext);
+                enviar(out, 200, tipo, ler(f));
                 break;
             }
             case "/api/book": {
