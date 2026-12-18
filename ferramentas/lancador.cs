@@ -245,6 +245,29 @@ static class PreparaWebView2
 class Janela : Form
 {
     readonly Microsoft.Web.WebView2.WinForms.WebView2 wv;
+    bool cheia;
+    FormWindowState estadoAntes = FormWindowState.Maximized;
+    FormBorderStyle bordaAntes = FormBorderStyle.Sizable;
+    void TelaCheia(bool liga)
+    {
+        if (liga == cheia) return;
+        cheia = liga;
+        if (liga)
+        {
+            estadoAntes = WindowState; bordaAntes = FormBorderStyle;
+            // sair do maximizado antes, senão o Windows mantém a barra de tarefas visível
+            if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = Screen.FromControl(this).Bounds;
+            TopMost = true; TopMost = false;
+        }
+        else
+        {
+            FormBorderStyle = bordaAntes;
+            WindowState = FormWindowState.Normal;
+            WindowState = estadoAntes == FormWindowState.Minimized ? FormWindowState.Maximized : estadoAntes;
+        }
+    }
     readonly System.Windows.Forms.Timer tm = new System.Windows.Forms.Timer { Interval = 120 };
     bool entregue, fechando, carregou;
     readonly DateTime ini = DateTime.Now;
@@ -273,6 +296,8 @@ class Janela : Form
                 c.Settings.IsZoomControlEnabled = true;
                 c.DocumentTitleChanged += (a, b) => { Text = "Páginas"; };
                 c.WindowCloseRequested += (a, b) => Close();
+                // tela cheia de verdade: quando o app pede (botão ⛶ ou F11), a janela cobre o monitor inteiro, sem bordas nem barra de tarefas
+                c.ContainsFullScreenElementChanged += (a, b) => TelaCheia(c.ContainsFullScreenElement);
                 c.NewWindowRequested += (a, b) => { b.Handled = true; AbrirFora(b.Uri); };
                 c.NavigationStarting += (a, b) =>
                 {

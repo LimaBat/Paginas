@@ -1028,7 +1028,7 @@ dialog form{display:flex;flex-direction:column;gap:.8rem}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Nunito:wght@400;600;700;800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 html{background:#f6f1e7}
 html.escuro{background:#1b1815}
@@ -2964,6 +2964,54 @@ dialog[open]::backdrop{animation:fade .28s}
 .card.book.withcov .bcov .cover{margin:0}
 .card.book.withcov>.bmain{min-width:0}
 /* carregando */
+/* ---- leitura estilo Kindle: Aa, tela cheia, folhear, marcadores ---- */
+.reader.th-noite{--rbg:#1c1610;--rink:#c8b597;--rmut:#86765f;--rline:#2e251b}
+.reader.th-noite .rbody img,.reader.th-noite .pdfpg canvas,.reader.th-noite .pdffig canvas{filter:brightness(.8) sepia(.25)}
+html .reader .rbody article{font-family:var(--r-fonte,var(--serif))!important;line-height:var(--r-lh,1.8);max-width:var(--r-larg,680px)}
+html .reader .rbody{padding:2rem var(--r-marg,1rem)}
+.reader .rbody p{text-align:var(--r-alin,left)}
+html[data-virada=virar] .rbody article,html[data-virada=nenhuma] .rbody article{animation:none!important}
+.rbody article{position:relative}
+.rbody article.marcada::before{content:'';position:absolute;top:-2rem;right:.2rem;width:18px;height:34px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);opacity:.9}
+.rinfo .rtempo{display:block;font-size:.78em;opacity:.85;margin-top:1px}
+.virada{position:absolute;left:0;right:0;z-index:20;pointer-events:none;perspective:2200px;overflow:hidden}
+.virada .folha{position:absolute;inset:0;background:var(--rbg);color:var(--rink);transform-origin:left center;backface-visibility:hidden;box-shadow:0 0 40px rgba(0,0,0,.25)}
+.virada .folha .rbody{height:100%}
+.virada .sombra{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.22) 100%);opacity:0}
+.virada.frente .folha{animation:folhaVai .62s cubic-bezier(.45,.05,.3,1) forwards}
+.virada.frente .sombra{animation:sombraVai .62s ease forwards}
+.virada.tras .folha{animation:folhaVem .55s cubic-bezier(.3,.6,.3,1) forwards}
+@keyframes folhaVai{0%{transform:rotateY(0)}100%{transform:rotateY(-105deg)}}
+@keyframes folhaVem{0%{transform:rotateY(-100deg)}100%{transform:rotateY(0)}}
+@keyframes sombraVai{0%{opacity:0}60%{opacity:1}100%{opacity:.4}}
+.rpainel{position:fixed;z-index:90;right:16px;top:64px;width:min(380px,calc(100vw - 20px));max-height:calc(100vh - 90px);overflow:auto;padding:14px 16px;border-radius:18px;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 24px 60px -14px rgba(0,0,0,.5);animation:atuSobe2 .25s ease}
+@media(max-width:600px){.rpainel{right:10px;left:10px;top:auto;bottom:10px;width:auto;max-height:72vh}}
+.aa-l{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.aa-l>span{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.aa-seg{display:flex;gap:4px;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.aa-seg button{flex:1;font:inherit;font-size:.86rem;padding:.5rem .3rem;border:0;border-radius:9px;background:none;color:var(--ink);cursor:pointer}
+.aa-seg button.on{background:var(--card);box-shadow:0 2px 8px -2px rgba(0,0,0,.25);font-weight:700}
+.aa-temas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.aa-temas button{font:inherit;font-size:.82rem;padding:.7rem .2rem;border-radius:12px;border:2px solid transparent;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.aa-temas button.on{border-color:var(--accent)}
+.aa-tam{display:flex;align-items:center;gap:10px}
+.aa-tam button{font:inherit;font-weight:700;padding:.45rem 1rem;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.aa-tam b{min-width:2.4rem;text-align:center}
+.caps-abas{display:flex;gap:4px;margin:.4rem 0;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.caps-abas button{flex:1;font:inherit;font-size:.84rem;padding:.45rem .3rem;border:0;border-radius:9px;background:none;color:var(--ink);cursor:pointer}
+.caps-abas button.on{background:var(--card);font-weight:700;box-shadow:0 2px 8px -2px rgba(0,0,0,.25)}
+.caps-i mark,mark.rbusca{background:color-mix(in srgb,#f5c542 70%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.rbusca-in{font:inherit;font-size:1rem;width:100%;margin:.5rem 0;padding:.7rem .8rem;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.voc-rev{padding:.4rem .2rem .6rem}
+.voc-i{padding:.6rem .7rem;border-bottom:1px solid var(--line)}.voc-i p{margin:.25rem 0;font-size:.9rem}
+.voc-card{display:flex;flex-direction:column;gap:.5rem;align-items:center;text-align:center;padding:2rem 1rem;margin:.6rem 0;border-radius:18px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 6%,transparent);cursor:pointer}
+.voc-card b{font-size:1.6rem;font-family:var(--serif)}
+.voc-card p{margin:.4rem 0 0;font-size:1rem;line-height:1.5}
+.voc-toca{font-size:.85rem;color:var(--accent);margin-top:.6rem}
+.pdffig{margin:1.2em auto;text-align:center}
+.pdffig canvas{max-width:100%;border-radius:6px;background:#fff;box-shadow:0 6px 20px -10px rgba(0,0,0,.4)}
+.pdffig figcaption{font-size:.78rem;color:var(--rmut);margin-top:.35rem;font-family:var(--ui)}
+html.tela-cheia .reader .rhead{padding-top:.4rem}
 .pdfpg{display:flex;justify-content:center;margin:0 auto}
 .pdfpg canvas{max-width:100%;background:#fff;border-radius:4px;box-shadow:0 6px 24px -10px rgba(0,0,0,.45)}
 .pdfv{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--rbg);color:var(--rink)}
@@ -5182,11 +5230,14 @@ finishBook = function (bid) { const r = _finishBookTr.apply(this, arguments); se
         r.querySelector('.rpop:not([hidden]), .rmenu:not([hidden]), [data-aberto]') || String(getSelection()).trim()) { tm = setTimeout(esconde, 1500); return; }
     r.classList.add('calmo');
   }
-  ['mousemove', 'mousedown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, e => {
+  // só o mouse de verdade traz as barras de volta (no celular quem faz isso é o toque no meio da página)
+  ['pointermove', 'pointerdown', 'wheel'].forEach(ev => document.addEventListener(ev, e => {
     const r = rd(); if (!r || r.hidden) return;
-    if (ev === 'mousemove' && e.movementX === 0 && e.movementY === 0) return;  // a página mudou embaixo do mouse parado
+    if (ev !== 'wheel' && e.pointerType && e.pointerType !== 'mouse') return;
+    if (ev === 'pointermove' && e.movementX === 0 && e.movementY === 0) return;  // a página mudou embaixo do mouse parado
     mostra();
   }, { passive: true }));
+  window.rBarrasMostra = mostra;
   // título centralizado: mede quanto espaço os botões ocupam de cada lado para o nome nunca ficar por cima deles
   function ajustaTitulo() {
     const h = document.querySelector('#reader .rhead'), t = h && h.querySelector('.rtitle');
@@ -5303,9 +5354,36 @@ function pdfEstilo(page, nome) {
   } catch (e) { return 0; }
 }
 // junta os pedaços de texto de uma página em linhas, com itálico _assim_ e negrito **assim**
+/* onde estão as ilustrações da página (pela lista de desenho do PDF), em frações da página: [x0, topo, x1, base] */
+function pdfFiguras(ops, page) {
+  const O = PDFX.lib.OPS, figs = [];
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  let ctm = [1, 0, 0, 1, 0, 0]; const pilha = [];
+  const [vx0, vy0, vx1, vy1] = page.view, W = vx1 - vx0, H = vy1 - vy0;
+  const img = new Set([O.paintImageXObject, O.paintInlineImageXObject, O.paintImageXObjectRepeat, O.paintJpegXObject].filter(x => x !== undefined));
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const f = ops.fnArray[i], a = ops.argsArray[i];
+    if (f === O.save) pilha.push(ctm);
+    else if (f === O.restore) ctm = pilha.pop() || [1, 0, 0, 1, 0, 0];
+    else if (f === O.transform) ctm = mul(ctm, a);
+    else if (f === O.paintFormXObjectBegin) { pilha.push(ctm); if (a && Array.isArray(a[0])) ctm = mul(ctm, a[0]); }
+    else if (f === O.paintFormXObjectEnd) ctm = pilha.pop() || [1, 0, 0, 1, 0, 0];
+    else if (img.has(f)) {
+      const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]);
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const x0 = Math.max(0, (Math.min(...xs) - vx0) / W), x1 = Math.min(1, (Math.max(...xs) - vx0) / W);
+      const t0 = Math.max(0, (vy1 - Math.max(...ys)) / H), t1 = Math.min(1, (vy1 - Math.min(...ys)) / H);
+      if (x1 - x0 < 0.12 || t1 - t0 < 0.06 || (x1 - x0) * (t1 - t0) < 0.03) continue;   // ícones, enfeites e fios
+      figs.push({ b: [x0, t0, x1, t1], topoY: vy1 - t0 * H });
+    }
+  }
+  const vistos = new Set();
+  return figs.filter(g => { const k = g.b.map(v => v.toFixed(3)).join(); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 6);
+}
 async function pdfLinhas(page, comEstilo) {
   const tc = await page.getTextContent();
-  if (comEstilo) { try { await page.getOperatorList(); } catch (e) { comEstilo = false; } }
+  let figs = [];
+  if (comEstilo) { try { figs = pdfFiguras(await page.getOperatorList(), page); } catch (e) { comEstilo = false; } }
   const its = tc.items.filter(i => i.str !== undefined && (i.str.trim() || i.hasEOL)).map(i => ({
     s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0, t: Math.abs(i.transform[3]) || Math.hypot(i.transform[2], i.transform[3]) || i.height || 10,
     e: comEstilo && i.str.trim() ? pdfEstilo(page, i.fontName) : 0
@@ -5317,7 +5395,7 @@ async function pdfLinhas(page, comEstilo) {
     if (L && Math.abs(L.y - it.y) <= Math.max(2, Math.min(L.t, it.t) * 0.45)) L.its.push(it);
     else linhas.push({ y: it.y, t: it.t, its: [it] });
   }
-  return linhas.map(L => {
+  const linhasFeitas = linhas.map(L => {
     L.its.sort((a, b) => a.x - b.x);
     let txt = '', est = 0, x1 = L.its[0].x, tam = 0;
     const abre = e => (e & 2 ? '**' : '') + (e & 1 ? '_' : ''), fecha = e => (e & 1 ? '_' : '') + (e & 2 ? '**' : '');
@@ -5332,6 +5410,9 @@ async function pdfLinhas(page, comEstilo) {
       .replace(/\*\*\s*\*\*/g, '').replace(/(^|[^\w])_\s*_(?=[^\w]|$)/g, '$1');
     return { txt, y: L.y, x0: L.its[0].x, x1, t: tam };
   }).filter(l => l.txt);
+  const res = linhasFeitas;
+  res.figs = figs;
+  return res;
 }
 const pdfNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[*_]/g, '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
 const pdfModa = arr => { const c = {}; let m = null, n = 0; arr.forEach(v => { c[v] = (c[v] || 0) + 1; if (c[v] > n) { n = c[v]; m = v; } }); return m; };
@@ -5356,7 +5437,11 @@ async function pdfExtrai(doc, progresso) {
   const ruido = l => /^[\s#ivxlcdm.\-–—|/]*$/i.test(pdfNorm(l.txt)) || /^(p[áa]g(ina)?|page)\s*#/i.test(pdfNorm(l.txt));
   paginas.forEach((ls, i) => {
     const corta = (l, j) => (j < 2 || j >= ls.length - 2) && (N >= 4 && conta[pdfNorm(l.txt)] >= lim || ruido(l));
+    const figs = ls.figs || [];
     paginas[i] = ls.filter((l, j) => !corta(l, j));
+    // uma imagem do tamanho da página inteira atrás do texto é fundo, não ilustração
+    const letras = paginas[i].reduce((a, l) => a + l.txt.length, 0);
+    paginas[i].figs = figs.filter(g => !((g.b[2] - g.b[0]) * (g.b[3] - g.b[1]) > 0.8 && letras > 400));
   });
   // medidas do corpo do texto
   const todas = paginas.flat();
@@ -5397,7 +5482,11 @@ async function pdfExtrai(doc, progresso) {
       out += '## ' + t.replace(/\s+/g, ' ') + '\n\n';
     });
     ant = null;
+    // ilustrações entram no texto na altura em que aparecem na página
+    const figs = (ls.figs || []).slice().sort((a, b) => b.topoY - a.topoY);
+    const poeFig = () => { const g = figs.shift(); fechaPar(); out += `[[fig:${pi + 1}:${g.b.map(v => v.toFixed(4)).join(',')}]]\n\n`; ant = null; };
     ls.forEach((l, j) => {
+      while (figs.length && figs[0].topoY > l.y + l.t * 0.5) poeFig();
       if (pulaTitulo.has(j)) return;
       const txt = l.txt;
       const grande = l.t >= corpo * 1.25 && txt.length >= 3 && txt.length < 90 && /[A-Za-zÀ-ÿ]{2}/.test(txt);
@@ -5419,9 +5508,10 @@ async function pdfExtrai(doc, progresso) {
       else par += (par ? ' ' : '') + txt;
       ant = l;
     });
+    while (figs.length) poeFig();
   });
   fechaPar();
-  const letras = out.replace(/[#*_\s]/g, '').length;
+  const letras = out.replace(/\[\[fig:[^\]]*\]\]/g, '').replace(/[#*_\s]/g, '').length;
   return { texto: out.trim(), mapa, total: out.length, soImagem: letras < Math.max(200, N * 60) };
 }
 
@@ -5599,8 +5689,29 @@ pageBody = function () {
     const n = R.pages[R.idx][0].pdf;
     return `<div class="pdfpg" data-pg="${n}"><canvas></canvas></div>`;
   }
-  return _pageBodyPdf().replace(/\*\*([^*<>\n]{1,300}?)\*\*/g, '<strong>$1</strong>');
+  return _pageBodyPdf().replace(/\*\*([^*<>\n]{1,300}?)\*\*/g, '<strong>$1</strong>')
+    .replace(/<p>\s*\[\[fig:(\d+):([\d.,]+)\]\]\s*<\/p>/g, '<figure class="pdffig" data-pg="$1" data-box="$2"><canvas></canvas><figcaption>Ilustração · página $1 do original</figcaption></figure>');
 };
+// recorta a ilustração da página original do PDF, nítida
+async function pdfDesenhaFig(el, b) {
+  const n = Number(el.dataset.pg), [x0, t0, x1, t1] = el.dataset.box.split(',').map(Number);
+  const doc = await pdfDoc(b), page = await doc.getPage(n);
+  const v1 = page.getViewport({ scale: 1 });
+  const bw = (x1 - x0) * v1.width, bh = (t1 - t0) * v1.height;
+  const larg = Math.min(el.clientWidth || 600, Math.max(220, bw * 1.5));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let esc1 = larg / bw * dpr;
+  esc1 = Math.min(esc1, 4096 / v1.width, 4096 / v1.height);
+  const v = page.getViewport({ scale: esc1 });
+  const tmp = document.createElement('canvas'); tmp.width = Math.ceil(v.width); tmp.height = Math.ceil(v.height);
+  const tx = tmp.getContext('2d'); tx.fillStyle = '#fff'; tx.fillRect(0, 0, tmp.width, tmp.height);
+  await page.render({ canvasContext: tx, viewport: v }).promise;
+  const c = el.querySelector('canvas'); if (!c) return;
+  const sx = x0 * tmp.width, sy = t0 * tmp.height, sw = (x1 - x0) * tmp.width, sh = (t1 - t0) * tmp.height;
+  c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh));
+  c.style.width = Math.round(sw / dpr) + 'px';
+  c.getContext('2d').drawImage(tmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+}
 // desenha a página do PDF no tamanho da tela (nítida em telas de alta resolução)
 async function pdfDesenha(cont, b, n) {
   const doc = await pdfDoc(b);
@@ -5622,6 +5733,7 @@ async function pdfDesenha(cont, b, n) {
 function pdfPinta() {
   if (!R || R.b.fonte !== 'pdf') return;
   document.querySelectorAll('#rbody .pdfpg').forEach(el => pdfDesenha(el, R.b, Number(el.dataset.pg)).catch(e => { el.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }));
+  document.querySelectorAll('#rbody .pdffig').forEach(el => pdfDesenhaFig(el, R.b).catch(() => el.remove()));
   pdfBotao();
 }
 // botão "Original" no topo do leitor para PDFs com texto
@@ -5739,6 +5851,338 @@ document.addEventListener('click', e => {
     });
   }
 });
+</script>
+<script>
+/* ============ Leitura: tela cheia, virar página, Aa, tempo restante, marcadores, busca e vocabulário ============ */
+
+/* ---------- preferências de leitura (painel Aa) ---------- */
+const RFONTES = { lora: ['Lora', "'Lora',Georgia,serif"], georgia: ['Georgia', "Georgia,'Times New Roman',serif"], nunito: ['Nunito', "'Nunito',system-ui,sans-serif"], atkinson: ['Atkinson', "'Atkinson Hyperlegible','Segoe UI',system-ui,sans-serif"] };
+const RTEMAS = [['light', 'Claro', '#ffffff', '#222'], ['sepia', 'Sépia', '#f4ecd8', '#3b3226'], ['dark', 'Escuro', '#121212', '#d6d0c4'], ['noite', 'Noite', '#1c1610', '#c8b597']];
+const rp2 = () => Object.assign({ fonte: 'lora', lh: 1.8, marg: 1, alin: 'left', larg: 680, anim: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'nenhuma' : 'virar' }, rprefs());
+function rAplicaPrefs() {
+  const p = rp2(), st = document.documentElement.style;
+  st.setProperty('--r-fonte', (RFONTES[p.fonte] || RFONTES.lora)[1]);
+  st.setProperty('--r-lh', p.lh);
+  st.setProperty('--r-marg', [0.6, 1, 2.2, 3.6][p.marg] + 'rem');
+  st.setProperty('--r-alin', p.alin);
+  st.setProperty('--r-larg', p.larg + 'px');
+  document.documentElement.dataset.virada = p.anim;
+}
+function rMuda(k, v) {
+  state.prefs = Object.assign({}, state.prefs, { [k]: v });
+  Store.save(state); rAplicaPrefs();
+  if (k === 'size' || k === 'theme') { if (R) renderPage(); }
+  if (document.getElementById('raa')) aaAbre(true);
+}
+function aaAbre(manter) {
+  const ja = document.getElementById('raa');
+  if (ja && !manter) { ja.remove(); return; }
+  const p = rp2();
+  const seg = (k, ops) => `<div class="aa-seg">${ops.map(([v, t, extra]) => `<button class="${String(p[k]) === String(v) ? 'on' : ''}" data-g="aamuda" data-k="${k}" data-v="${v}" ${extra || ''}>${t}</button>`).join('')}</div>`;
+  const html = `<div class="aa-l"><span>Tema</span><div class="aa-temas">${RTEMAS.map(([v, t, bg, fg]) => `<button class="${p.theme === v ? 'on' : ''}" data-g="aamuda" data-k="theme" data-v="${v}" style="background:${bg};color:${fg}">${t}</button>`).join('')}</div></div>
+    <div class="aa-l"><span>Tamanho</span><div class="aa-tam"><button data-g="aatam" data-v="-1" aria-label="Diminuir letra">A−</button><b>${p.size}</b><button data-g="aatam" data-v="1" aria-label="Aumentar letra">A+</button></div></div>
+    <div class="aa-l"><span>Fonte</span>${seg('fonte', Object.entries(RFONTES).map(([k, [n, f]]) => [k, n, `style="font-family:${f.replace(/"/g, "'")}"`]))}</div>
+    <div class="aa-l"><span>Espaço entre linhas</span>${seg('lh', [[1.5, 'Junto'], [1.8, 'Normal'], [2.15, 'Solto']])}</div>
+    <div class="aa-l"><span>Margens</span>${seg('marg', [[0, 'Mínimas'], [1, 'Normais'], [2, 'Largas'], [3, 'Extra']])}</div>
+    <div class="aa-l"><span>Largura da coluna</span>${seg('larg', [[560, 'Estreita'], [680, 'Média'], [860, 'Larga']])}</div>
+    <div class="aa-l"><span>Alinhamento</span>${seg('alin', [['left', 'À esquerda'], ['justify', 'Justificado']])}</div>
+    <div class="aa-l"><span>Virar a página</span>${seg('anim', [['virar', '📖 Folhear'], ['deslizar', 'Deslizar'], ['nenhuma', 'Sem animação']])}</div>`;
+  if (ja) { ja.querySelector('.aa-c').innerHTML = html; return; }
+  document.body.insertAdjacentHTML('beforeend', `<div id="raa" class="rpainel"><div class="qz-top"><span class="qz-tag">Aa · Aparência da leitura</span><button class="qz-x" data-g="aafecha" aria-label="Fechar">✕</button></div><div class="aa-c">${html}</div></div>`);
+}
+
+/* ---------- tela cheia real (janela inteira no computador, modo imersivo no celular) ---------- */
+const TC = { on: false };
+const tcAndroid = () => APP.plat === 'android' && window.PaginasAndroid && typeof PaginasAndroid.telaCheia === 'function';
+async function telaCheia(liga) {
+  if (liga === undefined) liga = !TC.on;
+  if (tcAndroid()) { PaginasAndroid.telaCheia(!!liga); TC.on = !!liga; tcAplica(); return; }
+  try {
+    if (liga && !document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    else if (!liga && document.fullscreenElement) await document.exitFullscreen();
+  } catch (e) { toast('A tela cheia não está disponível aqui.'); }
+}
+function tcAplica() {
+  document.documentElement.classList.toggle('tela-cheia', TC.on);
+  const b = document.querySelector('[data-g=rtela]');
+  if (b) { b.textContent = TC.on ? '🗗' : '⛶'; b.title = TC.on ? 'Sair da tela cheia (F11 ou Esc)' : 'Tela cheia (F11)'; }
+  // na tela cheia, a leitura começa limpa: só o texto (um toque no meio ou mexer o mouse mostra os controles)
+  const r = document.getElementById('reader');
+  if (TC.on && r && !r.hidden) setTimeout(() => { if (TC.on && !document.getElementById('raa')) r.classList.add('calmo'); }, 900);
+}
+document.addEventListener('fullscreenchange', () => { TC.on = !!document.fullscreenElement; tcAplica(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'F11') { e.preventDefault(); telaCheia(); }
+});
+const _voltarTC = window.paginasVoltar;
+window.paginasVoltar = function () {
+  for (const id of ['raa', 'rbuscaf', 'rcapsf']) { const f = document.getElementById(id); if (f) { f.remove(); return true; } }
+  if (_voltarTC && _voltarTC()) return true;
+  if (TC.on && tcAndroid() && (!R || $('#reader').hidden)) { telaCheia(false); return true; }
+  return false;
+};
+
+/* ---------- toques no celular: bordas viram a página, o meio mostra ou esconde os controles ---------- */
+let rToqueIni = null;
+document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') rToqueIni = { x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
+document.addEventListener('click', e => {
+  if (!R || $('#reader').hidden || !rToqueIni) return;
+  const ini = rToqueIni; rToqueIni = null;
+  const rb = e.target.closest && e.target.closest('#rbody');
+  if (!rb || e.target.closest('a,button,input,textarea,.hl,figure,canvas,mark.rbusca,#pdfv')) return;
+  if (Math.hypot(e.clientX - ini.x, e.clientY - ini.y) > 12 || Date.now() - ini.t > 600) return;   // arrastou ou segurou
+  if (String(getSelection()).trim() || document.getElementById('rtool')) return;                      // está selecionando texto
+  const x = e.clientX / innerWidth, r = document.getElementById('reader');
+  if (x < 0.22) { if (R.idx > 0) goPage(R.idx - 1); }
+  else if (x > 0.78) { if (R.idx < R.pages.length - 1) goPage(R.idx + 1); }
+  else r.classList.toggle('calmo');
+});
+
+/* ---------- animação de virar a página ---------- */
+const _goPageVira = goPage;
+goPage = function (n) {
+  if (!R) return;
+  const de = R.idx, rb = document.getElementById('rbody'), art = rb && rb.querySelector('article');
+  const foto = art ? art.outerHTML : '', top = rb ? rb.scrollTop : 0;
+  _goPageVira(n);
+  if (!R || R.idx === de || !foto) return;
+  rMarcaCont(de, R.idx);
+  const modo = rp2().anim;
+  if (modo === 'virar') virar(foto, R.idx > de, top);
+};
+function virar(foto, frente, top) {
+  const rb = document.getElementById('rbody'), r = document.getElementById('reader');
+  if (!rb || !r) return;
+  r.querySelectorAll('.virada').forEach(v => v.remove());
+  const d = document.createElement('div');
+  d.className = 'virada ' + (frente ? 'frente' : 'tras');
+  d.style.top = rb.offsetTop + 'px'; d.style.height = rb.clientHeight + 'px';
+  // indo para a frente, a folha atual vira para a esquerda; voltando, a anterior volta por cima
+  d.innerHTML = `<div class="folha"><div class="rbody" style="overflow:hidden"><div style="transform:translateY(${-(frente ? top : 0)}px)">${frente ? foto : rb.querySelector('article').outerHTML}</div></div><i class="sombra"></i></div>`;
+  r.appendChild(d);
+  d.addEventListener('animationend', () => d.remove(), { once: true });
+  setTimeout(() => d.remove(), 1200);
+}
+
+/* ---------- velocidade de leitura e tempo restante ---------- */
+const VEL = () => (state.vel = state.vel || { c: 0, s: 0 });
+let rPagIni = { i: -1, t: 0 };
+function rMarcaCont(de, para) {
+  // conta a página que a pessoa leu de verdade (nem rápido demais, nem parada demais)
+  if (para === de + 1 && rPagIni.i === de) {
+    const s = (Date.now() - rPagIni.t) / 1000;
+    const c = (R.pages[de] || []).reduce((a, x) => a + x.t.length, 0);
+    if (s > 4 && s < 900 && c > 200 && c / s < 80) { const v = VEL(); v.c += c; v.s += s; if (v.s > 36000) { v.c *= 0.5; v.s *= 0.5; } }
+  }
+  rPagIni = { i: para, t: Date.now() };
+}
+function charsPorMin() { const v = VEL(); return v.s > 120 ? Math.max(300, Math.min(4000, v.c / v.s * 60)) : 1000; }
+function fmtTempo(min) {
+  min = Math.max(1, Math.round(min));
+  if (min < 60) return min + ' min';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h + ' h' + (m ? ' ' + m + ' min' : '');
+}
+function rTempos() {
+  if (!R || !R.pages.length || R.pages[0][0] && R.pages[0][0].pdf) return '';
+  const tam = pg => pg.reduce((a, x) => a + x.t.length, 0);
+  let livro = 0, cap = 0, achouCap = false;
+  for (let i = R.idx; i < R.pages.length; i++) {
+    const n = tam(R.pages[i]); livro += n;
+    if (!achouCap) { if (i > R.idx && R.pages[i].some(x => x.h)) achouCap = true; else cap += n; }
+  }
+  const cpm = charsPorMin();
+  const caps = typeof capsDoLivro === 'function' ? capsDoLivro() : [];
+  return (caps.length >= 2 && achouCap ? `⏱ ${fmtTempo(cap / cpm)} no capítulo · ` : '⏱ ') + `${fmtTempo(livro / cpm)} no livro`;
+}
+
+/* ---------- marcadores ---------- */
+const marcas = () => (R.b.marcas = R.b.marcas || []);
+function marcaAlterna() {
+  const m = marcas(), i = m.indexOf(R.idx);
+  if (i >= 0) m.splice(i, 1); else { m.push(R.idx); m.sort((a, b) => a - b); }
+  Store.save(state); rCabecalho();
+  toast(i >= 0 ? 'Marcador removido.' : '🔖 Página marcada.');
+}
+
+/* ---------- painel ☰: capítulos, marcadores e vocabulário ---------- */
+let rPainelAba = 'caps';
+function rPainel(aba) {
+  if (aba) rPainelAba = aba;
+  document.querySelectorAll('#rcapsf').forEach(f => f.remove());
+  const caps = typeof capsDoLivro === 'function' ? capsDoLivro() : [];
+  const m = marcas(), voc = (state.vocab || []).filter(v => v.livro === R.b.id);
+  if (rPainelAba === 'caps' && !caps.length) rPainelAba = m.length ? 'marcas' : 'voc';
+  let atual = 0; caps.forEach((c, k) => { if (c.i <= R.idx) atual = k; });
+  const prim = i => { const pg = R.pages[i] || []; const x = pg.find(p => p.t && !p.h && !/^\[\[fig:/.test(p.t)) || pg[0]; return x ? x.t.replace(/[*_]/g, '').slice(0, 90) : ''; };
+  const corpo = rPainelAba === 'caps'
+    ? caps.map((c, k) => `<button class="caps-i ${k === atual ? 'on' : ''}" data-g="rcapvai" data-v="${c.i}"><span>${esc(c.t)}</span><small>pág. ${c.i + 1}</small></button>`).join('')
+    : rPainelAba === 'marcas'
+      ? (m.length ? m.map(i => `<button class="caps-i ${i === R.idx ? 'on' : ''}" data-g="rcapvai" data-v="${i}"><span>🔖 ${esc(prim(i))}…</span><small>pág. ${i + 1}</small></button>`).join('') : '<p class="muted small" style="padding:.6rem">Nenhum marcador ainda. Toque em 🔖 no topo para marcar a página.</p>')
+      : vocLista(voc, true);
+  document.body.insertAdjacentHTML('beforeend', `<div id="rcapsf" class="av-f"><div class="av-b caps-b"><div class="qz-top"><span class="qz-tag">${esc(R.b.title)}</span><button class="qz-x" data-g="rcapsx" aria-label="Fechar">✕</button></div>
+    <div class="caps-abas">${caps.length ? `<button class="${rPainelAba === 'caps' ? 'on' : ''}" data-g="rpaba" data-v="caps">Capítulos</button>` : ''}<button class="${rPainelAba === 'marcas' ? 'on' : ''}" data-g="rpaba" data-v="marcas">Marcadores (${m.length})</button><button class="${rPainelAba === 'voc' ? 'on' : ''}" data-g="rpaba" data-v="voc">Vocabulário (${voc.length})</button></div>
+    <div class="caps-l">${corpo}</div></div></div>`);
+  const on = document.querySelector('#rcapsf .caps-i.on'); if (on) on.scrollIntoView({ block: 'center' });
+  document.getElementById('rcapsf').addEventListener('click', e => { if (e.target.id === 'rcapsf') e.target.remove(); });
+}
+capsAbre = () => rPainel('caps');
+
+/* ---------- busca dentro do livro ---------- */
+const semAcento = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function buscaAbre() {
+  document.querySelectorAll('#rbuscaf').forEach(f => f.remove());
+  document.body.insertAdjacentHTML('beforeend', `<div id="rbuscaf" class="av-f"><div class="av-b caps-b"><div class="qz-top"><span class="qz-tag">Buscar no livro</span><button class="qz-x" data-g="rbuscax" aria-label="Fechar">✕</button></div>
+    <input id="rbuscai" class="rbusca-in" placeholder="Palavra ou trecho…" value="${esc(R.busca || '')}" autocomplete="off"><div class="caps-l" id="rbuscar"></div></div></div>`);
+  const i = document.getElementById('rbuscai'); i.focus(); i.select();
+  let t = 0; i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => buscaFaz(i.value), 250); });
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = document.querySelector('#rbuscar .caps-i'); if (b) b.click(); } e.stopPropagation(); });
+  document.getElementById('rbuscaf').addEventListener('click', e => { if (e.target.id === 'rbuscaf') e.target.remove(); });
+  if (R.busca) buscaFaz(R.busca);
+}
+function buscaFaz(q) {
+  R.busca = q;
+  const out = document.getElementById('rbuscar'); if (!out) return;
+  const nq = semAcento(q.trim());
+  if (nq.length < 2) { out.innerHTML = '<p class="muted small" style="padding:.6rem">Digite pelo menos 2 letras.</p>'; return; }
+  const res = [];
+  for (let i = 0; i < R.pages.length && res.length < 300; i++) for (const x of R.pages[i]) {
+    if (!x.t || /^\[\[fig:/.test(x.t)) continue;
+    const limpo = x.t.replace(/\*\*|_/g, ''), n = semAcento(limpo);
+    let k = n.indexOf(nq);
+    while (k >= 0 && res.length < 300) {
+      const a = Math.max(0, k - 45), b = Math.min(limpo.length, k + nq.length + 60);
+      res.push({ i, html: (a ? '…' : '') + esc(limpo.slice(a, k)) + '<mark>' + esc(limpo.slice(k, k + nq.length)) + '</mark>' + esc(limpo.slice(k + nq.length, b)) + (b < limpo.length ? '…' : '') });
+      k = n.indexOf(nq, k + nq.length);
+    }
+  }
+  out.innerHTML = res.length ? `<p class="muted small" style="padding:.2rem .6rem">${res.length >= 300 ? 'Mais de 300' : res.length} resultado${res.length === 1 ? '' : 's'}</p>` +
+    res.map(r => `<button class="caps-i" data-g="rbuscavai" data-v="${r.i}"><span>${r.html}</span><small>pág. ${r.i + 1}</small></button>`).join('')
+    : '<p class="muted small" style="padding:.6rem">Nada encontrado neste livro.</p>';
+}
+// destaca o termo buscado na página
+function buscaDestaca() {
+  if (!R || !R.busca || !R.buscaAtiva) return;
+  const art = document.querySelector('#rbody article'); if (!art) return;
+  const nq = semAcento(R.busca.trim()); if (nq.length < 2) return;
+  const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT), nos = [];
+  while (w.nextNode()) nos.push(w.currentNode);
+  let primeiro = null;
+  nos.forEach(no => {
+    const t = no.nodeValue, n = semAcento(t); let k = n.indexOf(nq);
+    if (k < 0) return;
+    const fr = document.createDocumentFragment(); let ult = 0;
+    while (k >= 0) {
+      fr.appendChild(document.createTextNode(t.slice(ult, k)));
+      const mk = document.createElement('mark'); mk.className = 'rbusca'; mk.textContent = t.slice(k, k + nq.length); fr.appendChild(mk);
+      if (!primeiro) primeiro = mk;
+      ult = k + nq.length; k = n.indexOf(nq, ult);
+    }
+    fr.appendChild(document.createTextNode(t.slice(ult)));
+    no.parentNode.replaceChild(fr, no);
+  });
+  if (primeiro) primeiro.scrollIntoView({ block: 'center' });
+}
+
+/* ---------- vocabulário (as palavras que você procurou no Significado) ---------- */
+function vocLista(lista, doLivro) {
+  if (!lista.length) return `<p class="muted small" style="padding:.6rem">${doLivro ? 'Quando você usar ✨ Significado em uma palavra deste livro, ela entra aqui para revisar depois.' : 'Nada ainda.'}</p>`;
+  return `<div class="voc-rev"><button class="btn sm primary" data-g="vocrev"${doLivro ? ` data-v="${R.b.id}"` : ''}>🧠 Revisar ${lista.length > 1 ? 'estas ' + lista.length + ' palavras' : 'esta palavra'}</button></div>` +
+    lista.slice().reverse().map(v => `<div class="voc-i"><b>${esc(v.palavra)}</b>${v.ok >= 2 ? ' <span class="tag">aprendida</span>' : ''}<p>${esc(v.sig)}</p>${v.ctx ? `<small class="muted">“${esc(v.ctx)}”</small>` : ''}</div>`).join('');
+}
+const _explainVoc = explain;
+explain = async function (o) {
+  await _explainVoc(o);
+  try {
+    const p = HS.panel;
+    if (!p || p.status !== 'done' || !R) return;
+    const palavra = String(o.text || '').replace(/[“”"«».,;:!?()]/g, '').trim();
+    if (!palavra || palavra.split(/\s+/).length > 3 || palavra.length > 40) return;
+    state.vocab = state.vocab || [];
+    const ja = state.vocab.find(v => v.livro === R.b.id && semAcento(v.palavra) === semAcento(palavra));
+    const frase = String(o.ctx || '').split(/(?<=[.!?…])\s+/).find(f => semAcento(f).includes(semAcento(palavra))) || '';
+    const sig = String(p.ans).replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 320);
+    if (ja) { ja.sig = sig; } else state.vocab.push({ id: uid(), palavra, sig, ctx: frase.slice(0, 220), livro: R.b.id, titulo: R.b.title, em: Date.now(), ok: 0 });
+    if (state.vocab.length > 2000) state.vocab = state.vocab.slice(-2000);
+    Store.save(state);
+  } catch (e) {}
+};
+// revisão em cartões: mostra a palavra e a frase do livro; toque para ver o significado
+const VR = { fila: [], i: 0, certas: 0 };
+function vocRevisa(livro) {
+  const todas = (state.vocab || []).filter(v => !livro || v.livro === livro);
+  if (!todas.length) return;
+  const fila = todas.filter(v => (v.ok || 0) < 2).concat(todas.filter(v => (v.ok || 0) >= 2));
+  VR.fila = qzEmbaralha(fila.slice(0, 20)); VR.i = 0; VR.certas = 0;
+  document.querySelectorAll('#rcapsf').forEach(f => f.remove());
+  vocCartao(false);
+}
+function vocCartao(virado) {
+  const v = VR.fila[VR.i];
+  qzAbre(v ? `<div class="qz-top"><span class="qz-tag">Vocabulário · ${VR.i + 1} de ${VR.fila.length}</span><button class="qz-x" data-q="fecha" aria-label="Fechar">✕</button></div>
+    <div class="voc-card ${virado ? 'virado' : ''}" data-g="vocvira"><b>${esc(v.palavra)}</b>${v.ctx ? `<small class="muted">“${esc(v.ctx)}”</small>` : ''}<small class="muted">${esc(v.titulo || '')}</small>
+      ${virado ? `<p>${esc(v.sig)}</p>` : '<span class="voc-toca">Toque para ver o significado</span>'}</div>
+    ${virado ? '<div class="av-bts"><button class="btn" data-g="vocnao">Ainda não sei</button><button class="btn primary" data-g="vocsei">Eu sabia!</button></div>' : ''}`
+    : `<div class="qz-ic">🧠</div><h2>Revisão concluída</h2><div class="qz-placar ok"><b>${VR.certas} de ${VR.fila.length}</b><span>palavras que você já sabia</span></div><div class="av-bts"><button class="btn primary" data-q="fecha">Fechar</button></div>`);
+}
+
+/* ---------- topo do leitor no estilo Kindle ---------- */
+function rCabecalho() {
+  if (!R) return;
+  const cab = document.querySelector('#reader .rhead'); if (!cab) return;
+  cab.querySelectorAll('[data-x=rfont],[data-x=rtheme]').forEach(b => b.remove());
+  const add = (g, txt, tit, antes) => {
+    let b = cab.querySelector(`[data-g=${g}]`);
+    if (!b) { b = document.createElement('button'); b.className = 'btn sm'; b.dataset.g = g; const ref = antes && cab.querySelector(antes); ref ? cab.insertBefore(b, ref) : cab.appendChild(b); }
+    b.textContent = txt; b.title = tit; return b;
+  };
+  const caps = cab.querySelector('[data-g=rcaps]'); if (caps) caps.title = 'Capítulos, marcadores e vocabulário';
+  else add('rcaps', '☰', 'Capítulos, marcadores e vocabulário', '[data-x=hllist]');
+  const ehImg = R.pages[0] && R.pages[0][0] && R.pages[0][0].pdf;
+  if (!ehImg) add('rbusca', '🔍', 'Buscar no livro', '[data-x=hllist]');
+  const mk = add('rmarca', marcas().includes(R.idx) ? '🔖' : '🏷️', marcas().includes(R.idx) ? 'Remover marcador desta página' : 'Marcar esta página', '[data-x=hllist]');
+  mk.classList.toggle('on', marcas().includes(R.idx));
+  add('raa', 'Aa', 'Aparência da leitura: tema, fonte, espaçamento, margens', '[data-x=hllist]');
+  add('rtela', TC.on ? '🗗' : '⛶', TC.on ? 'Sair da tela cheia (F11 ou Esc)' : 'Tela cheia (F11)');
+  // marca de página (fitinha no canto) e tempo restante
+  const art = document.querySelector('#rbody article'); if (art) art.classList.toggle('marcada', marcas().includes(R.idx));
+  const info = document.querySelector('#reader .rinfo');
+  if (info && !info.querySelector('.rtempo')) { const t = rTempos(); if (t) info.insertAdjacentHTML('beforeend', `<span class="rtempo">${t}</span>`); }
+}
+const _renderPageK = renderPage;
+renderPage = function () {
+  _renderPageK(); rCabecalho(); buscaDestaca();
+  if (R && rPagIni.i !== R.idx) rPagIni = { i: R.idx, t: Date.now() };
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-g]'); if (!el) return;
+  const g = el.dataset.g;
+  if (g === 'raa') aaAbre();
+  else if (g === 'aafecha') { const f = document.getElementById('raa'); if (f) f.remove(); }
+  else if (g === 'aamuda') { const k = el.dataset.k, v = el.dataset.v; rMuda(k, /^(lh|marg|larg)$/.test(k) ? Number(v) : v); }
+  else if (g === 'aatam') { const pr = rprefs(); rMuda('size', Math.max(14, Math.min(34, pr.size + Number(el.dataset.v) * 2))); }
+  else if (g === 'rtela') telaCheia();
+  else if (g === 'rmarca') marcaAlterna();
+  else if (g === 'rbusca') buscaAbre();
+  else if (g === 'rbuscax') { const f = document.getElementById('rbuscaf'); if (f) f.remove(); R.buscaAtiva = false; repaintPage(); }
+  else if (g === 'rbuscavai') { const f = document.getElementById('rbuscaf'); if (f) f.remove(); R.buscaAtiva = true; const n = Number(el.dataset.v); if (n === R.idx) { repaintPage(); buscaDestaca(); } else goPage(n); }
+  else if (g === 'rpaba') rPainel(el.dataset.v);
+  else if (g === 'vocrev') vocRevisa(el.dataset.v || '');
+  else if (g === 'vocvira') vocCartao(true);
+  else if (g === 'vocsei' || g === 'vocnao') {
+    const v = VR.fila[VR.i];
+    if (v) { const real = (state.vocab || []).find(x => x.id === v.id); if (real) real.ok = g === 'vocsei' ? (real.ok || 0) + 1 : 0; if (g === 'vocsei') VR.certas++; Store.save(state); }
+    VR.i++; vocCartao(false);
+  }
+});
+// clicar fora do painel Aa fecha
+document.addEventListener('pointerdown', e => { const f = document.getElementById('raa'); if (f && !f.contains(e.target) && !e.target.closest('[data-g=raa]')) f.remove(); });
+const _closeReaderK = closeReader;
+closeReader = function () { ['raa', 'rbuscaf'].forEach(id => { const f = document.getElementById(id); if (f) f.remove(); }); if (R) R.buscaAtiva = false; return _closeReaderK.apply(this, arguments); };
+const _repaintPageK = repaintPage;
+repaintPage = function () { _repaintPageK(); buscaDestaca(); const art = document.querySelector('#rbody article'); if (art && R) art.classList.toggle('marcada', marcas().includes(R.idx)); };
+rAplicaPrefs();
 </script>
 <!--PDFJS-->
 <script type="application/json" id="reflexoes">[{"t": "Pense numa opinião forte que você tem. Em que fatos ela se apoia, e quais desses fatos você já conferiu de verdade?", "a": ""}, {"t": "Qual foi a última vez que você mudou de ideia sobre algo importante? O que te convenceu?", "a": ""}, {"t": "Lembre de um personagem de quem você não gosta. Que motivos ele teria para agir como age, do ponto de vista dele?", "a": ""}, {"t": "Se alguém defendesse o oposto do que você pensa sobre um assunto, qual seria o melhor argumento dessa pessoa?", "a": ""}, {"t": "Uma notícia que te deixou indignado(a) esta semana: você leu a fonte original ou só o título?", "a": ""}, {"t": "O que você sabe hoje que, há cinco anos, acharia impossível de entender?", "a": ""}, {"t": "Qual pergunta você evita fazer a si mesmo(a)? Por quê?", "a": ""}, {"t": "Que livro mudou a forma como você vê alguma coisa? O que exatamente mudou?", "a": ""}, {"t": "Diferencie: o que você acredita porque pensou, e o que acredita porque sempre ouviu dizer?", "a": ""}, {"t": "Se você pudesse fazer uma única pergunta a um autor que já morreu, quem seria e o que perguntaria?", "a": ""}, {"t": "Que hábito pequeno, repetido por um ano, mudaria mais a sua vida?", "a": ""}, {"t": "Quando foi a última vez que você disse “não sei” sem medo? Saber que não sabe também é saber.", "a": ""}, {"t": "Uma história é contada de um ponto de vista. Como seria a última coisa que você leu contada por outro personagem?", "a": ""}, {"t": "O que torna um argumento convincente para você: a lógica, a emoção ou quem está falando?", "a": ""}, {"t": "Qual é a diferença entre ter informação e ter conhecimento?", "a": ""}, {"t": "Que ideia você já defendeu e hoje acha errada? O que isso ensina sobre as ideias que você defende agora?", "a": ""}, {"t": "Ler é conversar com alguém que não está aqui. Com quem você conversou hoje?", "a": ""}, {"t": "O que você faria diferente se ninguém nunca soubesse o que você fez?", "a": ""}, {"t": "Pense numa decisão recente. Você escolheu, ou só seguiu o que era mais fácil?", "a": ""}, {"t": "Que palavra você usa sempre sem saber exatamente o que ela significa? Que tal descobrir hoje?", "a": ""}, {"t": "Um bom leitor desconfia até do livro de que gosta. Qual trecho do seu livro atual você questionaria?", "a": ""}, {"t": "Se o mundo inteiro lesse um único livro, qual você escolheria? E qual seria o risco disso?", "a": ""}, {"t": "O que é mais difícil: aprender algo novo ou desaprender algo antigo?", "a": ""}, {"t": "Quando você discorda de alguém, você tenta entender ou tenta vencer?", "a": ""}, {"t": "Que assunto você acha chato? Será que é o assunto, ou o jeito como te apresentaram?", "a": ""}, {"t": "Escreva mentalmente uma frase sobre o seu dia que mereceria estar num livro.", "a": ""}, {"t": "Qual é a sua maior certeza? O que precisaria acontecer para você duvidar dela?", "a": ""}, {"t": "Liberdade é poder fazer qualquer coisa, ou poder escolher o que vale a pena fazer?", "a": ""}, {"t": "Uma pessoa pode ser boa e fazer algo errado? Pense num exemplo de um livro.", "a": ""}, {"t": "O que a sua leitura de hoje tem a ver com a sua vida? Toda história fala de alguém, mesmo que não pareça.", "a": ""}, {"t": "Se você explicasse o que está lendo para uma criança de dez anos, o que diria?", "a": ""}, {"t": "O que é justiça para você? E para o personagem do livro que está lendo?", "a": ""}, {"t": "Que voz falta na história que você está lendo? Quem não tem chance de falar?", "a": ""}, {"t": "Você lê para fugir do mundo ou para entendê-lo melhor? Os dois valem.", "a": ""}, {"t": "Que pergunta este dia deixou sem resposta?", "a": ""}, {"t": "Ser curioso é admitir que existe muito que não se sabe. O que você quer descobrir esta semana?", "a": ""}, {"t": "A primeira impressão sobre alguém costuma estar certa? Lembre de um personagem que te enganou.", "a": ""}, {"t": "Se você pudesse viver dentro de um livro por um dia, qual seria e o que faria?", "a": ""}, {"t": "Qual é a diferença entre uma opinião e um fato? Encontre um exemplo no que você leu hoje.", "a": ""}, {"t": "Por que algumas histórias de séculos atrás ainda falam com a gente hoje?", "a": ""}, {"t": "Conhece-te a ti mesmo.", "a": "Inscrição do templo de Apolo em Delfos"}, {"t": "Uma vida sem reflexão não vale a pena ser vivida.", "a": "Sócrates, segundo Platão"}, {"t": "Ninguém se banha duas vezes no mesmo rio.", "a": "Heráclito"}, {"t": "Penso, logo existo.", "a": "René Descartes"}, {"t": "O coração tem razões que a própria razão desconhece.", "a": "Blaise Pascal"}, {"t": "Não são as coisas que perturbam os homens, mas as opiniões que eles têm sobre elas.", "a": "Epicteto"}, {"t": "Não é porque as coisas são difíceis que não ousamos; é porque não ousamos que elas são difíceis.", "a": "Sêneca"}, {"t": "Enquanto adiamos, a vida passa.", "a": "Sêneca"}, {"t": "Ousa saber!", "a": "Horácio (lema adotado por Kant)"}, {"t": "Há mais coisas entre o céu e a terra, Horácio, do que sonha a tua filosofia.", "a": "William Shakespeare, Hamlet"}, {"t": "Não existe nada bom ou mau, mas o pensamento o faz assim.", "a": "William Shakespeare, Hamlet"}, {"t": "Quem tem um porquê para viver suporta quase qualquer como.", "a": "Friedrich Nietzsche"}, {"t": "Ao vencido, ódio ou compaixão; ao vencedor, as batatas.", "a": "Machado de Assis, Quincas Borba"}, {"t": "Mudam-se os tempos, mudam-se as vontades.", "a": "Luís de Camões"}, {"t": "Tudo vale a pena se a alma não é pequena.", "a": "Fernando Pessoa, Mensagem"}, {"t": "Ler é sonhar pela mão de outrem.", "a": "Fernando Pessoa, Livro do Desassossego"}, {"t": "Um país se faz com homens e livros.", "a": "Monteiro Lobato"}, {"t": "Todas as famílias felizes se parecem; cada família infeliz é infeliz à sua maneira.", "a": "Liev Tolstói, Anna Kariênina"}, {"t": "O essencial é invisível aos olhos.", "a": "Antoine de Saint-Exupéry, O Pequeno Príncipe"}, {"t": "Navegar é preciso; viver não é preciso.", "a": "Frase dos navegantes antigos, retomada por Fernando Pessoa"}]</script>

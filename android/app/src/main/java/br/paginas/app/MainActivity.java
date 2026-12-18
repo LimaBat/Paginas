@@ -10,7 +10,10 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -163,7 +166,39 @@ public class MainActivity extends Activity {
     }
 
     /** Funções que a página pode chamar (window.PaginasAndroid). */
+    // tela cheia (modo imersivo): esconde a barra de status e a de navegação; um deslize na borda mostra por um instante
+    boolean telaCheiaLigada;
+    void aplicarTelaCheia(boolean liga) {
+        telaCheiaLigada = liga;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                if (liga) { c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); }
+                else c.show(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(liga
+                    ? (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+                    : 0);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {  // usa a área do recorte da câmera só em tela cheia
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = liga ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            getWindow().setAttributes(lp);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean foco) {
+        super.onWindowFocusChanged(foco);
+        if (foco && telaCheiaLigada) aplicarTelaCheia(true);   // volta ao imersivo depois de um aviso ou da troca de app
+    }
+
     class Ponte {
+        @JavascriptInterface
+        public void telaCheia(boolean liga) { runOnUiThread(() -> aplicarTelaCheia(liga)); }
+
         @JavascriptInterface
         public void agendarReflexoes(String cfg) { Reflexoes.agendar(getApplicationContext(), cfg); }
 
