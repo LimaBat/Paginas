@@ -154,6 +154,20 @@ jobs:
           if (Get-Content "$env:LOCALAPPDATA\Paginas\erro.log" -ErrorAction SilentlyContinue | Select-String 'lembrete') { Write-Host "::warning::$(Get-Content "$env:LOCALAPPDATA\Paginas\erro.log" -Raw)" } else { Write-Host "lembrete de leitura pelo .exe sem erro" }
           Invoke-RestMethod "http://127.0.0.1:$porta2/api/lembrete?t=$tk2" -Method Post -ContentType 'application/json' -Body '{"on":false}' | Out-Null
           if (Get-ScheduledTask -TaskName 'Paginas - Lembrete de leitura' -ErrorAction SilentlyContinue) { throw "a tarefa do lembrete deveria ter sido apagada" }
+          # atualizacao automatica de verdade: baixa a versao publicada e troca o Paginas.exe que esta aberto
+          $exeIns = "$env:LOCALAPPDATA\Paginas\Paginas.exe"
+          $hAntes = (Get-FileHash $exeIns).Hash
+          $at = Invoke-RestMethod "http://127.0.0.1:$porta2/api/atualizar?t=$tk2" -Method Post -TimeoutSec 180
+          if (-not $at.ok) { throw "a atualizacao automatica falhou" }
+          if (-not $at.exe) { throw "a atualizacao nao trocou o Paginas.exe: $(Get-Content "$env:LOCALAPPDATA\Paginas\erro.log" -Raw -ErrorAction SilentlyContinue)" }
+          $hDepois = (Get-FileHash $exeIns).Hash
+          if ($hAntes -eq $hDepois) { throw "o Paginas.exe continuou o mesmo depois de atualizar" }
+          if (-not (Get-ChildItem "$env:LOCALAPPDATA\Paginas" -Filter 'Paginas.exe.velho*')) { throw "o .exe antigo nao foi guardado como .velho" }
+          Write-Host "atualizacao automatica: baixou a versao publicada e trocou o Paginas.exe em uso (ok)"
+          Start-Sleep -Seconds 8
+          $reaberto = Get-Process Paginas -ErrorAction SilentlyContinue
+          Write-Host "reabriu sozinho depois de atualizar: $([bool]$reaberto)"
+          $reaberto | Stop-Process -Force -ErrorAction SilentlyContinue
           try { Invoke-RestMethod "http://127.0.0.1:$porta2/api/bye?t=$tk2" | Out-Null } catch {}
           Remove-Item $env:PAGINAS_TESTE
           Start-Sleep 8
