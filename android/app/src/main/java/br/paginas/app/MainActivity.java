@@ -90,8 +90,11 @@ public class MainActivity extends Activity {
                 escolhaPendente = cb;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                try { startActivityForResult(Intent.createChooser(i, "Escolha o backup"), ESCOLHER_ARQUIVO); }
+                // importar livro em PDF abre direto nos PDFs; o backup continua aceitando qualquer arquivo
+                boolean pdf = false;
+                for (String t : p.getAcceptTypes()) if (t != null && (t.contains("pdf"))) pdf = true;
+                i.setType(pdf ? "application/pdf" : "*/*");
+                try { startActivityForResult(Intent.createChooser(i, pdf ? "Escolha o livro em PDF" : "Escolha o backup"), ESCOLHER_ARQUIVO); }
                 catch (Exception e) { escolhaPendente = null; return false; }
                 return true;
             }

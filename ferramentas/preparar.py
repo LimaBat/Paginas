@@ -53,6 +53,19 @@ if not cfg["socialUrl"]: print("AVISO: sem SOCIAL_URL: a aba Comunidade fica des
 if not cfg["iaProxyUrl"]: print("AVISO: sem IA_PROXY_URL: a IA só funciona se a pessoa colocar a própria chave em Ajustes.")
 if not (cfg["googleClientId"] and cfg["googleClientSecret"]): print("AVISO: sem GOOGLE_CLIENT_ID/SECRET: o login com Google fica desativado.")
 
+# leitura de PDF: embute o pdf.js (Mozilla, Apache 2.0) no lugar da marca <!--PDFJS-->, sem executar até ser usado
+pdfjs = os.path.join(RAIZ, "ferramentas", "pdfjs")
+if "<!--PDFJS-->" in src:
+    def _js(nome):
+        t = open(os.path.join(pdfjs, nome), encoding="utf-8").read().replace("\r\n", "\n")
+        if "</script" in t.lower(): sys.exit(nome + " contém </script")
+        return t
+    tags = ('<script type="text/plain" id="pdfjs-lib">' + _js("pdf.min.js") + '</script>\n'
+            '<script type="text/plain" id="pdfjs-worker">' + _js("pdf.worker.min.js") + '</script>')
+    src = src.replace("<!--PDFJS-->", tags, 1)
+else:
+    print("AVISO: sem a marca <!--PDFJS-->: a importação de PDF fica desativada.")
+
 marca = "\n::HTML_START\n"
 i = src.find(marca)
 if i < 0 or "#PS_START\n" not in src: sys.exit("Paginas.bat incompleto (marcas #PS_START / ::HTML_START)")

@@ -176,6 +176,20 @@ jobs:
           Invoke-RestMethod "$b/api/save?t=$tk" -Method Post -Body '{"books":[],"logs":[],"mod":1}' -ContentType 'application/json' | Out-Null
           $d = Invoke-RestMethod "$b/api/load?t=$tk"; if ($d.mod -ne 1) { throw "salvar/abrir dados falhou" }
           try { $cat = Invoke-RestMethod "$b/api/catalog?t=$tk&search=machado" -TimeoutSec 60; Write-Host "catalogo: $($cat.count) livros" } catch { $m = "$($_.Exception.Message) $($_.ErrorDetails.Message)"; try { $d2 = Invoke-WebRequest "https://gutendex.com/books/?search=machado" -UseBasicParsing -TimeoutSec 60; $m += " | direto: HTTP $($d2.StatusCode)" } catch { $m += " | direto: $($_.Exception.Message)" }; Write-Host "::warning::Gutendex nao respondeu no teste: $m" }
+          # PDF importado: envio em partes, leitura de volta e remocao
+          $pdfA = [byte[]](1..300 | ForEach-Object { $_ % 256 }); $pdfB = [byte[]](1..200 | ForEach-Object { (255 - $_) % 256 })
+          Invoke-RestMethod "$b/api/arquivo?t=$tk&id=teste_ci.pdf&parte=0" -Method Post -Body $pdfA -ContentType 'application/octet-stream' | Out-Null
+          $rp = Invoke-RestMethod "$b/api/arquivo?t=$tk&id=teste_ci.pdf&parte=1" -Method Post -Body $pdfB -ContentType 'application/octet-stream'
+          if ($rp.tam -ne 500) { throw "PDF em partes: tamanho errado ($($rp.tam))" }
+          $volta = (Invoke-WebRequest "$b/api/arquivo?t=$tk&id=teste_ci.pdf" -UseBasicParsing).Content
+          if ([Convert]::ToBase64String($volta) -ne [Convert]::ToBase64String([byte[]]($pdfA + $pdfB))) { throw "PDF voltou diferente do que foi guardado" }
+          Invoke-RestMethod "$b/api/arquivo?t=$tk&id=teste_ci.pdf&apagar=1" -Method Post | Out-Null
+          $sumiu = try { Invoke-WebRequest "$b/api/arquivo?t=$tk&id=teste_ci.pdf" -UseBasicParsing | Out-Null; $false } catch { $true }
+          if (-not $sumiu) { throw "PDF apagado continua la" }
+          $ruimId = try { Invoke-WebRequest "$b/api/arquivo?t=$tk&id=..%5Cdados.json" -UseBasicParsing | Out-Null; 'aceitou' } catch { 'recusou' }
+          if ($ruimId -ne 'recusou') { throw "aceitou um nome de arquivo perigoso" }
+          if (-not $h.Content.Contains('id="pdfjs-worker"')) { throw "o pdf.js nao foi embutido na pagina" }
+          Write-Host "PDF: guardar em partes, ler, apagar e pdf.js embutido OK"
           # as buscas nas bibliotecas rodam em paralelo: com varias buscas lentas ao mesmo tempo, o app continua respondendo
           $urls = @('https://openlibrary.org/search.json?q=machado+de+assis&has_fulltext=true&limit=40', 'https://archive.org/advancedsearch.php?q=machado&fl%5B%5D=identifier&rows=50&output=json', 'https://pt.wikisource.org/w/api.php?action=query&list=search&srsearch=machado&format=json')
           $jobs = foreach ($x in $urls) { Start-Job -ArgumentList "$b/api/remote?t=$tk&u=$([Uri]::EscapeDataString($x))" { param($a) $w = [Diagnostics.Stopwatch]::StartNew(); try { $r = Invoke-WebRequest $a -UseBasicParsing -TimeoutSec 60; "$($r.StatusCode) $($r.Content.Length) bytes em $($w.ElapsedMilliseconds) ms" } catch { "erro: $($_.Exception.Message) em $($w.ElapsedMilliseconds) ms" } } }

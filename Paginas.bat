@@ -643,6 +643,30 @@ try {
       if ($ca -and $ca.Length -le 200) { $u += '&author=' + [Uri]::EscapeDataString($ca) }
       Send-Rede $ctx $u 720
     }
+    elseif ($path -eq '/api/arquivo') {
+      # PDFs importados pela pessoa: guardados em arquivos\ (enviados em partes de ate 8 MB)
+      $id = [string]$q['id']
+      if ($id -notmatch '^[A-Za-z0-9_\-]{4,60}\.pdf$') { Send-Json $ctx 400 '{"error":"arquivo invalido"}'; return }
+      $arqDir = Join-Path $dir 'arquivos'
+      if (-not (Test-Path -LiteralPath $arqDir)) { [void](New-Item -ItemType Directory -Path $arqDir) }
+      $f = Join-Path $arqDir $id
+      if ($req.HttpMethod -eq 'POST') {
+        if ([string]$q['apagar'] -eq '1') {
+          if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
+          Send-Json $ctx 200 '{"ok":true}'; return
+        }
+        $parte = 0; [void][int]::TryParse([string]$q['parte'], [ref]$parte)
+        $modo = [IO.FileMode]::Append; if ($parte -eq 0) { $modo = [IO.FileMode]::Create }
+        $fs = New-Object IO.FileStream($f, $modo, [IO.FileAccess]::Write)
+        try { $req.InputStream.CopyTo($fs) } finally { $fs.Close() }
+        $tam = (Get-Item -LiteralPath $f).Length
+        if ($tam -gt 400MB) { Remove-Item -LiteralPath $f -Force; Send-Json $ctx 400 '{"error":"O PDF passa de 400 MB."}'; return }
+        Send-Json $ctx 200 ('{"ok":true,"tam":' + $tam + '}')
+        return
+      }
+      if (-not (Test-Path -LiteralPath $f)) { Send-Json $ctx 404 '{"error":"Este PDF nao esta neste aparelho."}'; return }
+      Send-Bytes $ctx 200 'application/pdf' ([IO.File]::ReadAllBytes($f))
+    }
     elseif ($path -eq '/api/book') {
       # livros de várias bibliotecas: Gutenberg (número), Wikisource (ws:...) e Internet Archive (ia:...)
       $gid = [string]$q['gid']
@@ -1328,7 +1352,7 @@ function bookCard(b) {
     <h3>${esc(b.title)}</h3>
     <div class="by">${esc(b.author || 'Autor não informado')}${b.status === 'finished' && b.finishedAt ? ' · concluído em ' + brDate(b.finishedAt) : ''}</div>
     ${b.status !== 'want' ? `<div class="prog ${b.status === 'finished' ? 'ok' : ''}"><i style="width:${pct}%"></i></div>
-    <div class="bookmeta"><span>p. ${b.currentPage} de ${b.totalPages}</span><span>${pct}%</span></div>` : `<div class="bookmeta"><span>${b.totalPages ? b.totalPages + ' páginas' : 'Biblioteca virtual'}</span></div>`}
+    <div class="bookmeta"><span>p. ${b.currentPage} de ${b.totalPages}</span><span>${pct}%</span></div>` : `<div class="bookmeta"><span>${b.totalPages ? b.totalPages + ' páginas' : (b.fonte === 'pdf' ? 'PDF importado · ' + (b.pdfPags || '?') + ' páginas no original' : 'Biblioteca virtual')}</span></div>`}
     ${b.status === 'finished' && b.rating ? `<div class="stars">${stars(b.rating)}</div>` : ''}
     ${b.status === 'finished' && b.note ? `<p class="note">“${esc(b.note)}”</p>` : ''}
     <div class="bookact">${b.gid ? `<button class="btn sm primary" data-x="read" data-id="${b.id}">${b.status === 'finished' ? 'Reler' : (b.currentPage > 0 ? 'Continuar lendo' : 'Ler agora')}</button>` : ''}${act}${b.gid ? '' : `<button class="btn sm" data-a="editbook" data-id="${b.id}">Editar</button>`}<button class="btn sm danger" data-a="delbook" data-id="${b.id}">Excluir</button></div>
@@ -1515,7 +1539,7 @@ function avProximo() {
   const nao = o.nao === undefined ? 'Cancelar' : o.nao;
   const campos = (o.campos || []).map((c, i) => `<label class="av-c">${esc(c.rot || '')}${c.area
     ? `<textarea data-avc="${i}" maxlength="${c.max || 300}" rows="3">${esc(c.valor || '')}</textarea>`
-    : `<input data-avc="${i}" maxlength="${c.max || 120}" value="${esc(c.valor || '')}">`}</label>`).join('');
+    : `<input data-avc="${i}" maxlength="${c.max || 120}" value="${esc(c.valor || '')}"${c.senha ? ' type="password" autocomplete="off"' : ''}>`}</label>`).join('');
   document.body.insertAdjacentHTML('beforeend', `<div id="av-f" class="av-f"><div class="av-b" role="dialog" aria-modal="true">
     <div class="av-top"><div class="av-ic">${o.ic || '📖'}</div><div class="av-tx"><b>${esc(o.t || '')}</b>${o.x ? `<span>${esc(o.x)}</span>` : ''}</div></div>
     ${campos ? `<div class="av-cs">${campos}</div>` : ''}
@@ -2219,8 +2243,9 @@ function paginate(text) {
     const lines = p.split('\n').map(l => l.trim()).filter(Boolean);
     if (!lines.length) continue;
     const avg = lines.reduce((a, l) => a + l.length, 0) / lines.length;
-    const t = (lines.length > 1 && avg < 38) ? lines.join('\n') : lines.join(' ').replace(/\s{2,}/g, ' ');
-    const h = t.length < 70 && /[A-ZÀ-Ý]/.test(t) && !/[a-zà-ÿ]/.test(t);
+    let t = (lines.length > 1 && avg < 38) ? lines.join('\n') : lines.join(' ').replace(/\s{2,}/g, ' ');
+    let h = t.length < 70 && /[A-ZÀ-Ý]/.test(t) && !/[a-zà-ÿ]/.test(t);
+    if (/^## \S/.test(t)) { t = t.slice(3).trim(); h = true; }   // título de capítulo marcado (PDFs importados)
     if (t.length > 2600 && !h) {
       let rest = t;
       while (rest.length > 2000) {
@@ -2266,7 +2291,7 @@ async function openReader(id) {
     texto = stripGutenberg(texto);
     if (b.fonte === 'archive') texto = limpaOCR(texto);
     const pages = paginate(texto);
-    if (ortoLigada() && livroEmPortugues(b, texto)) for (const pg of pages) for (const x of pg) x.t = modernizar(x.t);
+    if (b.fonte !== 'pdf' && ortoLigada() && livroEmPortugues(b, texto)) for (const pg of pages) for (const x of pg) x.t = modernizar(x.t);
     if (!pages.length) throw new Error('Não consegui ler o texto deste livro.');
     b.totalPages = pages.length;
     let idx = Math.max(0, Math.min(pages.length - 1, b.rp != null ? b.rp : (b.currentPage || 0)));
@@ -2292,7 +2317,7 @@ function renderPage() {
       <button class="btn sm" data-x="rfont" data-v="-1" title="Diminuir letra">A−</button>
       <button class="btn sm" data-x="rfont" data-v="1" title="Aumentar letra">A+</button>
       <button class="btn sm" data-x="rtheme" title="Trocar tema">Tema</button>
-      ${b.lang === 'pt' || !b.lang ? `<button class="btn sm ${ortoLigada() ? 'on' : ''}" data-g="orto" title="${ortoLigada() ? 'Mostrando a ortografia atual. Toque para ver a grafia original do livro' : 'Mostrando a grafia original. Toque para ver com a ortografia atual'}">Abc</button>` : ''}
+      ${b.fonte !== 'pdf' && (b.lang === 'pt' || !b.lang) ? `<button class="btn sm ${ortoLigada() ? 'on' : ''}" data-g="orto" title="${ortoLigada() ? 'Mostrando a ortografia atual. Toque para ver a grafia original do livro' : 'Mostrando a grafia original. Toque para ver com a ortografia atual'}">Abc</button>` : ''}
       <button class="btn sm" data-x="hllist" title="Seus grifos neste livro">🖍 ${(b.hl || []).length}</button>
     </div>
     <div class="rbody" id="rbody"><article style="font-size:${pr.size}px">${body}</article></div>
@@ -2939,6 +2964,18 @@ dialog[open]::backdrop{animation:fade .28s}
 .card.book.withcov .bcov .cover{margin:0}
 .card.book.withcov>.bmain{min-width:0}
 /* carregando */
+.pdfpg{display:flex;justify-content:center;margin:0 auto}
+.pdfpg canvas{max-width:100%;background:#fff;border-radius:4px;box-shadow:0 6px 24px -10px rgba(0,0,0,.45)}
+.pdfv{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--rbg);color:var(--rink)}
+.pdfv-top{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.6rem .9rem;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.pdfv-n{font-size:.9rem;opacity:.75}
+.pdfv-corpo{flex:1;overflow:auto;padding:1rem}
+body.soltar-pdf::after{content:'📄 Solte o PDF para virar um livro no Páginas';position:fixed;inset:14px;z-index:200;display:grid;place-items:center;font:600 1.3rem/1.4 inherit;color:var(--accent);background:color-mix(in srgb,var(--bg) 85%,transparent);border:3px dashed var(--accent);border-radius:22px;pointer-events:none}
+.caps-b{max-height:min(80vh,640px);display:flex;flex-direction:column}
+.caps-l{overflow:auto;display:flex;flex-direction:column;gap:2px;margin-top:.4rem}
+.caps-i{display:flex;justify-content:space-between;gap:.8rem;text-align:left;font:inherit;color:var(--ink);background:none;border:0;border-radius:10px;padding:.6rem .7rem;cursor:pointer}
+.caps-i:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}.caps-i.on{background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:600}
+.caps-i small{color:var(--muted);flex:none}
 .fonte-erro{display:flex;gap:.6rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.7rem .85rem;margin:.3rem 0 .8rem;border-radius:12px;background:color-mix(in srgb,#c0392b 9%,transparent);font-size:.9rem}
 .fonte-carrega{display:flex;align-items:center;gap:.5rem;justify-content:center}
 .qz-spin.pequeno{width:16px;height:16px;border-width:2px}
@@ -5213,6 +5250,497 @@ setTimeout(function inicioTr() {
   if ((state.settings.reminder || 'off') !== (state.settings.lembAplicado || 'off') || state.settings.reminder) aplicaLembrete(false);
 }, 900);
 </script>
+<script>
+/* ============ Livros em PDF: importar, moldar ao leitor do Páginas e ver as páginas originais ============ */
+const PDFX = { lib: null, docs: {} };
+
+// o pdf.js vem embutido no app (sem internet) e só é carregado na primeira vez que um PDF é usado
+async function pdfLib() {
+  if (PDFX.lib) return PDFX.lib;
+  const lib = document.getElementById('pdfjs-lib'), wk = document.getElementById('pdfjs-worker');
+  if (!lib || !wk) throw new Error('A leitura de PDF não está incluída nesta cópia do Páginas. Baixe a versão mais nova pelo site.');
+  await new Promise((ok, nao) => {
+    const s = document.createElement('script');
+    s.src = URL.createObjectURL(new Blob([lib.textContent], { type: 'text/javascript' }));
+    s.onload = ok; s.onerror = () => nao(new Error('Não consegui preparar a leitura de PDF.'));
+    document.head.appendChild(s);
+  });
+  const L = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+  if (!L) throw new Error('Não consegui preparar a leitura de PDF.');
+  L.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([wk.textContent], { type: 'text/javascript' }));
+  PDFX.lib = L;
+  return L;
+}
+
+// abre um PDF; se tiver senha, pergunta (com o aviso do tema do app)
+async function pdfAbre(bytes, nome) {
+  const L = await pdfLib();
+  const task = L.getDocument({ data: bytes, isEvalSupported: false, disableAutoFetch: true });
+  let cancelou = false;
+  task.onPassword = (responde, motivo) => {
+    aviso({ ic: '🔒', t: motivo === 2 ? 'Senha incorreta' : 'Este PDF tem senha', x: (nome ? '“' + nome + '” ' : '') + 'está protegido. Digite a senha para abrir.', ok: 'Abrir', nao: 'Cancelar',
+      campos: [{ rot: 'Senha do PDF', valor: '', max: 200, senha: true }] }).then(r => {
+      if (r && r[0]) responde(r[0]); else { cancelou = true; task.destroy(); }
+    });
+  };
+  try { return await task.promise; }
+  catch (e) {
+    if (cancelou || e.name === 'PasswordException') throw new Error('Este PDF é protegido por senha e não foi aberto.');
+    if (e.name === 'InvalidPDFException') throw new Error('O arquivo está corrompido ou não é um PDF válido.');
+    if (e.name === 'MissingPDFException') throw new Error('Não encontrei o arquivo do PDF.');
+    throw new Error('Não consegui abrir o PDF: ' + (e.message || e));
+  }
+}
+
+/* ---------- extrair o texto e moldar em parágrafos, diálogos, ênfases e capítulos ---------- */
+const PDF_ITAL = /italic|oblique|[-,]it$|[-,]ital|kursiv/i, PDF_NEG = /bold|black|heavy|semibold|demi|[-,]bd$/i;
+function pdfEstilo(page, nome) {
+  try {
+    if (!page.commonObjs.has(nome)) return 0;
+    const f = page.commonObjs.get(nome) || {};
+    const n = String(f.name || f.loadedName || '');
+    return (f.italic || PDF_ITAL.test(n) ? 1 : 0) | (f.bold || f.black || PDF_NEG.test(n) ? 2 : 0);
+  } catch (e) { return 0; }
+}
+// junta os pedaços de texto de uma página em linhas, com itálico _assim_ e negrito **assim**
+async function pdfLinhas(page, comEstilo) {
+  const tc = await page.getTextContent();
+  if (comEstilo) { try { await page.getOperatorList(); } catch (e) { comEstilo = false; } }
+  const its = tc.items.filter(i => i.str !== undefined && (i.str.trim() || i.hasEOL)).map(i => ({
+    s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0, t: Math.abs(i.transform[3]) || Math.hypot(i.transform[2], i.transform[3]) || i.height || 10,
+    e: comEstilo && i.str.trim() ? pdfEstilo(page, i.fontName) : 0
+  })).filter(i => i.s.trim());
+  its.sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const linhas = [];
+  for (const it of its) {
+    const L = linhas[linhas.length - 1];
+    if (L && Math.abs(L.y - it.y) <= Math.max(2, Math.min(L.t, it.t) * 0.45)) L.its.push(it);
+    else linhas.push({ y: it.y, t: it.t, its: [it] });
+  }
+  return linhas.map(L => {
+    L.its.sort((a, b) => a.x - b.x);
+    let txt = '', est = 0, x1 = L.its[0].x, tam = 0;
+    const abre = e => (e & 2 ? '**' : '') + (e & 1 ? '_' : ''), fecha = e => (e & 1 ? '_' : '') + (e & 2 ? '**' : '');
+    for (const it of L.its) {
+      const gap = it.x - x1;
+      let peca = it.s;
+      if (txt && gap > it.t * 0.22 && !/\s$/.test(txt) && !/^\s/.test(peca)) peca = ' ' + peca;
+      if (it.e !== est) { txt = txt.replace(/(\s*)$/, fecha(est) + '$1'); const sp = peca.match(/^\s*/)[0]; peca = sp + abre(it.e) + peca.slice(sp.length); est = it.e; }
+      txt += peca; x1 = it.x + it.w; tam = Math.max(tam, it.t);
+    }
+    txt = txt.replace(/(\s*)$/, fecha(est) + '$1').replace(/\s+/g, ' ').trim()
+      .replace(/\*\*\s*\*\*/g, '').replace(/(^|[^\w])_\s*_(?=[^\w]|$)/g, '$1');
+    return { txt, y: L.y, x0: L.its[0].x, x1, t: tam };
+  }).filter(l => l.txt);
+}
+const pdfNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[*_]/g, '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+const pdfModa = arr => { const c = {}; let m = null, n = 0; arr.forEach(v => { c[v] = (c[v] || 0) + 1; if (c[v] > n) { n = c[v]; m = v; } }); return m; };
+const PDF_CAP = /^(cap[ií]tulo|chapter|parte|livro|pr[óo]logo|ep[íi]logo|introdu[çc][ãa]o|pref[áa]cio|apresenta[çc][ãa]o|ato|cena)\b/i;
+
+async function pdfExtrai(doc, progresso) {
+  const N = doc.numPages, comEstilo = N <= 900;
+  const paginas = [];
+  for (let p = 1; p <= N; p++) {
+    const page = await doc.getPage(p);
+    try { paginas.push(await pdfLinhas(page, comEstilo)); } catch (e) { paginas.push([]); }
+    page.cleanup();
+    if (progresso && (p % 3 === 0 || p === N)) progresso(p, N);
+  }
+  // cabeçalhos e rodapés que se repetem (título do livro, nome do autor, número de página)
+  const conta = {};
+  paginas.forEach(ls => {
+    const pontas = new Set(ls.slice(0, 2).concat(ls.slice(-2)).map(l => pdfNorm(l.txt)));
+    pontas.forEach(k => { conta[k] = (conta[k] || 0) + 1; });
+  });
+  const lim = Math.max(3, Math.ceil(N * 0.25));
+  const ruido = l => /^[\s#ivxlcdm.\-–—|/]*$/i.test(pdfNorm(l.txt)) || /^(p[áa]g(ina)?|page)\s*#/i.test(pdfNorm(l.txt));
+  paginas.forEach((ls, i) => {
+    const corta = (l, j) => (j < 2 || j >= ls.length - 2) && (N >= 4 && conta[pdfNorm(l.txt)] >= lim || ruido(l));
+    paginas[i] = ls.filter((l, j) => !corta(l, j));
+  });
+  // medidas do corpo do texto
+  const todas = paginas.flat();
+  const corpo = Number(pdfModa(todas.map(l => Math.round(l.t))) || 10);
+  const margem = Number(pdfModa(todas.filter(l => Math.round(l.t) === corpo).map(l => Math.round(l.x0 / 2) * 2)) || 0);
+  const larguras = todas.filter(l => Math.round(l.t) === corpo).map(l => l.x1 - l.x0).sort((a, b) => a - b);
+  const largura = larguras[Math.floor(larguras.length * 0.9)] || 400;
+  const vaos = [];
+  paginas.forEach(ls => { for (let j = 1; j < ls.length; j++) { const g = ls[j - 1].y - ls[j].y; if (g > 0 && g < corpo * 4) vaos.push(Math.round(g)); } });
+  const entre = Number(pdfModa(vaos) || corpo * 1.3);
+  // capítulos pelo sumário do PDF
+  const caps = {};
+  try {
+    const sum = await doc.getOutline();
+    const vai = async (lista, nivel) => {
+      for (const o of lista || []) {
+        try {
+          let d = o.dest; if (typeof d === 'string') d = await doc.getDestination(d);
+          if (Array.isArray(d) && d[0]) { const pi = typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0]); (caps[pi] = caps[pi] || []).push(String(o.title || '').trim()); }
+        } catch (e) {}
+        if (nivel < 1 && o.items && o.items.length) await vai(o.items, nivel + 1);
+      }
+    };
+    await vai(sum, 0);
+  } catch (e) {}
+  // monta o texto: parágrafos separados por linha em branco; "## " marca um título de capítulo
+  let out = '', par = '', ant = null;
+  const mapa = [];
+  const fechaPar = () => { if (par.trim()) out += par.trim() + '\n\n'; par = ''; };
+  paginas.forEach((ls, pi) => {
+    mapa.push(out.length + par.length);
+    const titulos = (caps[pi] || []).filter(Boolean);
+    let pulaTitulo = new Set();
+    if (titulos.length) fechaPar();
+    titulos.forEach(t => {
+      const nt = pdfNorm(t), j = ls.findIndex((l, k) => k < 4 && (pdfNorm(l.txt) === nt || nt.startsWith(pdfNorm(l.txt)) && pdfNorm(l.txt).length > 3));
+      if (j >= 0) pulaTitulo.add(j);
+      out += '## ' + t.replace(/\s+/g, ' ') + '\n\n';
+    });
+    ant = null;
+    ls.forEach((l, j) => {
+      if (pulaTitulo.has(j)) return;
+      const txt = l.txt;
+      const grande = l.t >= corpo * 1.25 && txt.length >= 3 && txt.length < 90 && /[A-Za-zÀ-ÿ]{2}/.test(txt);
+      const titulo = (grande || (PDF_CAP.test(txt) && txt.length < 70 && !/[.,;]$/.test(txt))) && !titulos.length;
+      if (titulo) { fechaPar(); out += '## ' + txt.replace(/\*\*|_/g, '') + '\n\n'; ant = null; return; }
+      if (ant) {
+        const vao = ant.y - l.y;
+        const recuo = l.x0 > margem + corpo * 0.9 && l.x0 - margem < largura * 0.3;
+        const curta = ant.x1 - ant.x0 < largura * 0.82;
+        const fimFrase = /[.!?:…"»”)\]]\**_?$/.test(ant.txt);
+        const dialogo = /^[_*]*[—–-]\s?\S/.test(txt);
+        if (vao > entre * 1.6 || (recuo && (fimFrase || curta)) || (curta && fimFrase) || (dialogo && fimFrase)) fechaPar();
+      } else if (par && /[.!?…"»”]\**_?$/.test(par.trim()) && /^[_*]*[—–-]?\s?[A-ZÀ-Ý"“«]/.test(txt)) {
+        // virou a página: só começa parágrafo novo se o anterior terminou e o novo começa como frase
+        const recuo = l.x0 > margem + corpo * 0.9;
+        if (recuo || /^[_*]*[—–-]/.test(txt)) fechaPar();
+      }
+      if (par && /[A-Za-zÀ-ÿ]-$/.test(par) && /^[a-zà-ÿ]/.test(txt)) par = par.slice(0, -1) + txt;   // pala- vra → palavra
+      else par += (par ? ' ' : '') + txt;
+      ant = l;
+    });
+  });
+  fechaPar();
+  const letras = out.replace(/[#*_\s]/g, '').length;
+  return { texto: out.trim(), mapa, total: out.length, soImagem: letras < Math.max(200, N * 60) };
+}
+
+async function pdfCapa(doc) {
+  try {
+    const page = await doc.getPage(1);
+    const v1 = page.getViewport({ scale: 1 });
+    const v = page.getViewport({ scale: 360 / v1.width });
+    const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: cx, viewport: v }).promise;
+    page.cleanup();
+    return c.toDataURL('image/jpeg', 0.72);
+  } catch (e) { return ''; }
+}
+
+/* ---------- tela de progresso da importação ---------- */
+function pdfTela(html) {
+  let f = document.getElementById('pdfimp');
+  if (!f) { document.body.insertAdjacentHTML('beforeend', '<div id="pdfimp" class="av-f"><div class="av-b"></div></div>'); f = document.getElementById('pdfimp'); }
+  f.querySelector('.av-b').innerHTML = html;
+}
+const pdfFechaTela = () => { const f = document.getElementById('pdfimp'); if (f) f.remove(); };
+function pdfProgresso(t, x, pct) {
+  pdfTela(`<div class="av-top"><div class="av-ic">📄</div><div class="av-tx"><b>${esc(t)}</b><span>${esc(x || '')}</span></div></div>
+    <div class="mbar" style="margin-top:14px"><i style="width:${Math.max(3, Math.min(100, pct || 0))}%"></i></div>`);
+}
+
+// envia o PDF para o aparelho em partes (o servidor do celular aceita até ~30 MB por vez)
+async function pdfGuarda(nome, bytes) {
+  const PARTE = 8 * 1024 * 1024;
+  for (let i = 0, n = 0; i < bytes.length || n === 0; i += PARTE, n++) {
+    await (await api('/api/arquivo?id=' + nome + '&parte=' + n, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes.subarray(i, i + PARTE), tempo: 120000 })).json();
+  }
+}
+
+async function importarPdf(file) {
+  if (!file) return;
+  if (!IS_APP) { toast('Importar PDF só funciona dentro do aplicativo Páginas.'); return; }
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { aviso({ ic: '📄', t: 'Esse arquivo não é um PDF', x: 'Escolha um arquivo terminado em .pdf.', nao: null }); return; }
+  if (file.size > 400 * 1024 * 1024) { aviso({ ic: '📄', t: 'PDF grande demais', x: 'O limite é 400 MB.', nao: null }); return; }
+  const nomeArq = file.name.replace(/\.pdf$/i, '');
+  try {
+    pdfProgresso('Abrindo o PDF…', nomeArq, 2);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const cab = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+    if (!cab.includes('%PDF')) throw new Error('O arquivo está corrompido ou não é um PDF válido.');
+    const doc = await pdfAbre(bytes.slice(), nomeArq);
+    let titulo = '', autor = '';
+    try { const m = await doc.getMetadata(); titulo = String((m.info && m.info.Title) || '').trim(); autor = String((m.info && m.info.Author) || '').trim(); } catch (e) {}
+    if (!titulo || /^(untitled|sem t[ií]tulo|microsoft word|documento?\d*)/i.test(titulo) || /\.(docx?|pdf|indd|qxd)$/i.test(titulo)) titulo = nomeArq.replace(/[_]+/g, ' ').trim();
+    const N = doc.numPages;
+    const ex = await pdfExtrai(doc, (p, n) => pdfProgresso('Moldando o livro ao Páginas…', `Lendo a página ${p} de ${n}`, 5 + p / n * 80));
+    pdfProgresso('Guardando no aparelho…', 'Capa, texto e arquivo original', 88);
+    const capa = await pdfCapa(doc);
+    const pid = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await pdfGuarda(pid + '.pdf', bytes);
+    if (!ex.soImagem) await (await api('/api/book?gid=' + encodeURIComponent('pdf:' + pid), { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: ex.texto, tempo: 120000 })).json();
+    doc.destroy();
+    pdfFechaTela();
+    // confere título e autor antes de entrar na estante
+    const r = await aviso({ ic: '📚', t: 'Livro importado!', x: ex.soImagem
+        ? `${N} páginas. Este PDF é escaneado (só imagem), então ele abre mostrando as páginas originais.`
+        : `${N} páginas moldadas ao leitor do Páginas. Confira o título e o autor:`,
+      ok: 'Pôr na estante', nao: null, campos: [{ rot: 'Título', valor: titulo, max: 160 }, { rot: 'Autor', valor: autor, max: 120 }] });
+    const b = { id: 'f' + pid, gid: 'pdf:' + pid, title: (r && r[0].trim()) || titulo, author: (r && r[1].trim()) || autor, totalPages: 0, currentPage: 0, rp: 0,
+      status: 'want', addedAt: new Date().toISOString(), finishedAt: null, rating: 0, note: '', lang: '', fonte: 'pdf', pdf: pid + '.pdf',
+      pdfPags: N, pdfMapa: ex.mapa, pdfLen: ex.total, soImagem: ex.soImagem || undefined };
+    state.books.push(b);
+    if (capa) { CV[b.gid] = capa; cvSave(); }
+    shelfFilter = 'all'; view = 'shelf';
+    commit();
+    toast('“' + b.title + '” está na sua estante.');
+  } catch (e) {
+    pdfFechaTela();
+    aviso({ ic: '⚠️', t: 'Não consegui importar o PDF', x: e.message, nao: null });
+  }
+}
+function escolherPdf() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'application/pdf,.pdf';
+  i.onchange = () => importarPdf(i.files && i.files[0]);
+  i.click();
+}
+// arrastar e soltar um PDF em qualquer lugar da janela (computador)
+(function () {
+  let n = 0;
+  const temPdf = e => e.dataTransfer && Array.from(e.dataTransfer.items || []).some(it => it.kind === 'file');
+  addEventListener('dragenter', e => { if (!temPdf(e) || !$('#reader').hidden) return; n++; document.body.classList.add('soltar-pdf'); });
+  addEventListener('dragleave', () => { if (--n <= 0) { n = 0; document.body.classList.remove('soltar-pdf'); } });
+  addEventListener('dragover', e => { if (temPdf(e)) e.preventDefault(); });
+  addEventListener('drop', e => {
+    if (!temPdf(e)) return;
+    e.preventDefault(); n = 0; document.body.classList.remove('soltar-pdf');
+    const f = Array.from(e.dataTransfer.files || []).find(x => /\.pdf$/i.test(x.name) || x.type === 'application/pdf');
+    if (f) importarPdf(f); else aviso({ ic: '📄', t: 'Solte um arquivo PDF', x: 'Só arquivos .pdf podem virar livro no Páginas.', nao: null });
+  });
+})();
+
+/* ---------- estante: importar, editar título/autor e remover ---------- */
+const _renderShelfPdf = renderShelf;
+VIEWS.shelf = renderShelf = function () {
+  const h = _renderShelfPdf();
+  return h.replace('<button class="btn primary spacer" data-a="goAdd">+ Novo livro</button>',
+    '<button class="btn spacer" data-g="pdfimporta" title="Adicionar um livro seu em PDF">📄 Importar PDF</button><button class="btn primary" data-a="goAdd">+ Novo livro</button>');
+};
+const _bookCardPdf = bookCard;
+bookCard = function (b) {
+  const h = _bookCardPdf(b);
+  if (b.fonte !== 'pdf') return h;
+  return h.replace(/<button class="btn sm danger" data-a="delbook"/, `<button class="btn sm" data-g="pdfedita" data-id="${b.id}">Editar</button><button class="btn sm danger" data-a="delbook"`)
+    .replace('</h3>', ' <span class="tag fonte">PDF</span></h3>');
+};
+const _deleteBookPdf = deleteBook;
+deleteBook = async function (id) {
+  const b = state.books.find(x => x.id === id);
+  const antes = state.books.length;
+  await _deleteBookPdf(id);
+  if (b && b.fonte === 'pdf' && state.books.length < antes) { try { await api('/api/arquivo?id=' + b.pdf + '&apagar=1', { method: 'POST' }); } catch (e) {} }
+};
+
+/* ---------- leitor: texto do PDF, páginas escaneadas e a visualização fiel ---------- */
+const _textoDoLivroPdf = textoDoLivro;
+textoDoLivro = async function (b, avisoFn) {
+  if (b.fonte !== 'pdf') return _textoDoLivroPdf(b, avisoFn);
+  const ja = await livroCache(b.gid);
+  if (ja) return ja;
+  // o texto sumiu mas o PDF está aqui: molda de novo
+  let bytes;
+  try { bytes = new Uint8Array(await (await api('/api/arquivo?id=' + b.pdf, { tempo: 120000 })).arrayBuffer()); }
+  catch (e) { throw new Error('Este PDF não está neste aparelho. PDFs não são sincronizados: importe o arquivo aqui também.'); }
+  const doc = await pdfAbre(bytes, b.title);
+  const ex = await pdfExtrai(doc, (p, n) => avisoFn && avisoFn(`Moldando o PDF ao Páginas… página ${p} de ${n}`));
+  doc.destroy();
+  b.pdfMapa = ex.mapa; b.pdfLen = ex.total;
+  if (ex.soImagem) { b.soImagem = true; return ''; }
+  try { await api('/api/book?gid=' + encodeURIComponent(b.gid), { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: ex.texto }); } catch (e) {}
+  return ex.texto;
+};
+async function pdfDoc(b) {
+  if (PDFX.docs[b.pdf]) return PDFX.docs[b.pdf];
+  const p = (async () => {
+    const r = await api('/api/arquivo?id=' + b.pdf, { tempo: 120000 });
+    return pdfAbre(new Uint8Array(await r.arrayBuffer()), b.title);
+  })();
+  PDFX.docs[b.pdf] = p;
+  p.catch(() => { delete PDFX.docs[b.pdf]; });
+  return p;
+}
+const _openReaderPdf = openReader;
+openReader = async function (id) {
+  const b = state.books.find(x => x.id === id);
+  if (!b || b.fonte !== 'pdf' || !b.soImagem) return _openReaderPdf(id);
+  // PDF escaneado: cada página do leitor é uma página original do PDF
+  R = null;
+  readerMsg(b, '<p>Abrindo o PDF…</p>');
+  try {
+    const doc = await pdfDoc(b);
+    const pages = Array.from({ length: doc.numPages }, (_, i) => [{ t: '', h: false, pdf: i + 1 }]);
+    b.totalPages = pages.length;
+    const idx = Math.max(0, Math.min(pages.length - 1, b.rp != null ? b.rp : (b.currentPage || 0)));
+    if (b.status === 'want') b.status = 'reading';
+    b.rp = idx; b.currentPage = Math.min(b.status === 'finished' ? b.totalPages : idx, b.totalPages);
+    b.lastRead = Date.now();
+    R = { b, pages, idx, pagesAcc: 0, secs: 0, lastAct: Date.now(), lastFlush: Date.now(), wasMet: goalMet(todayStr()) };
+    Store.save(state);
+    renderPage();
+  } catch (e) {
+    readerMsg(b, `<p>${esc(e.message)}</p><p><button class="btn primary" data-x="rretry" data-id="${esc(id)}">Tentar de novo</button> <button class="btn" data-x="rclose">Voltar</button></p>`);
+  }
+};
+const _pageBodyPdf = pageBody;
+pageBody = function () {
+  if (R && R.pages[R.idx] && R.pages[R.idx][0] && R.pages[R.idx][0].pdf) {
+    const n = R.pages[R.idx][0].pdf;
+    return `<div class="pdfpg" data-pg="${n}"><canvas></canvas></div>`;
+  }
+  return _pageBodyPdf().replace(/\*\*([^*<>\n]{1,300}?)\*\*/g, '<strong>$1</strong>');
+};
+// desenha a página do PDF no tamanho da tela (nítida em telas de alta resolução)
+async function pdfDesenha(cont, b, n) {
+  const doc = await pdfDoc(b);
+  const page = await doc.getPage(n);
+  const larg = Math.max(200, cont.clientWidth || 600);
+  const v1 = page.getViewport({ scale: 1 });
+  const esc1 = larg / v1.width, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const v = page.getViewport({ scale: esc1 * dpr });
+  const c = cont.querySelector('canvas');
+  if (!c) return;
+  if (c._task) { try { c._task.cancel(); } catch (e) {} }
+  c.width = Math.round(v.width); c.height = Math.round(v.height);
+  c.style.width = Math.round(v.width / dpr) + 'px'; c.style.height = Math.round(v.height / dpr) + 'px';
+  const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+  c._task = page.render({ canvasContext: cx, viewport: v });
+  try { await c._task.promise; } catch (e) {}
+  c._task = null;
+}
+function pdfPinta() {
+  if (!R || R.b.fonte !== 'pdf') return;
+  document.querySelectorAll('#rbody .pdfpg').forEach(el => pdfDesenha(el, R.b, Number(el.dataset.pg)).catch(e => { el.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }));
+  pdfBotao();
+}
+// botão "Original" no topo do leitor para PDFs com texto
+function pdfBotao() {
+  if (!R || R.b.fonte !== 'pdf' || R.b.soImagem) return;
+  const cab = document.querySelector('#reader .rhead');
+  if (!cab || cab.querySelector('[data-g=pdforig]')) return;
+  const bt = document.createElement('button');
+  bt.className = 'btn sm'; bt.dataset.g = 'pdforig'; bt.title = 'Ver as páginas originais do PDF (mapas, ilustrações, tabelas)'; bt.textContent = '📄 Original';
+  const ref = cab.querySelector('[data-x=hllist]');
+  ref ? cab.insertBefore(bt, ref) : cab.appendChild(bt);
+}
+const _renderPagePdf = renderPage;
+renderPage = function () { _renderPagePdf(); pdfPinta(); capsBotao(); };
+
+/* capítulos: lista os títulos do livro (do sumário do PDF ou detectados no texto) e pula para eles */
+function capsDoLivro() {
+  if (!R) return [];
+  if (R._caps && R._capsN === R.pages.length) return R._caps;
+  const out = [];
+  R.pages.forEach((pg, i) => pg.forEach(x => { if (x.h && x.t.trim() && out.length < 400) out.push({ t: x.t.replace(/\*\*|_/g, '').trim(), i }); }));
+  R._caps = out; R._capsN = R.pages.length;
+  return out;
+}
+function capsBotao() {
+  const cab = document.querySelector('#reader .rhead');
+  if (!cab || cab.querySelector('[data-g=rcaps]') || capsDoLivro().length < 2) return;
+  const bt = document.createElement('button');
+  bt.className = 'btn sm'; bt.dataset.g = 'rcaps'; bt.title = 'Capítulos'; bt.textContent = '☰';
+  const ref = cab.querySelector('[data-x=rfont]');
+  ref ? cab.insertBefore(bt, ref) : cab.appendChild(bt);
+}
+function capsAbre() {
+  const caps = capsDoLivro(); if (!caps.length) return;
+  let atual = 0; caps.forEach((c, k) => { if (c.i <= R.idx) atual = k; });
+  document.body.insertAdjacentHTML('beforeend', `<div id="rcapsf" class="av-f"><div class="av-b caps-b"><div class="qz-top"><span class="qz-tag">Capítulos</span><button class="qz-x" data-g="rcapsx" aria-label="Fechar">✕</button></div>
+    <div class="caps-l">${caps.map((c, k) => `<button class="caps-i ${k === atual ? 'on' : ''}" data-g="rcapvai" data-v="${c.i}"><span>${esc(c.t)}</span><small>pág. ${c.i + 1}</small></button>`).join('')}</div></div></div>`);
+  const on = document.querySelector('#rcapsf .caps-i.on'); if (on) on.scrollIntoView({ block: 'center' });
+  document.getElementById('rcapsf').addEventListener('click', e => { if (e.target.id === 'rcapsf') e.target.remove(); });
+}
+const _repaintPagePdf = repaintPage;
+repaintPage = function () { _repaintPagePdf(); pdfPinta(); };
+let pdfRedim = 0;
+addEventListener('resize', () => { clearTimeout(pdfRedim); pdfRedim = setTimeout(() => { if (R && R.b.fonte === 'pdf') { pdfPinta(); if (PDFV.aberto) pdfvDesenha(); } }, 250); });
+
+/* visualização fiel: as páginas do PDF como no original, na mesma posição do texto */
+const PDFV = { aberto: false, pg: 1 };
+function pdfTextoParaPagina() {
+  const b = R.b, T = b.pdfLen || 1, mapa = b.pdfMapa || [];
+  let ac = 0, tot = 0;
+  R.pages.forEach((pg, i) => { const n = pg.reduce((a, x) => a + x.t.length + 2, 0); tot += n; if (i < R.idx) ac += n; });
+  const alvo = tot ? ac / tot * T : 0;
+  let p = 1;
+  for (let i = 0; i < mapa.length; i++) if (mapa[i] <= alvo + 1) p = i + 1;
+  return p;
+}
+function pdfPaginaParaTexto(p) {
+  const b = R.b, T = b.pdfLen || 1, mapa = b.pdfMapa || [];
+  const alvo = (mapa[p - 1] || 0) / T;
+  let ac = 0, tot = 0; const cum = [];
+  R.pages.forEach(pg => { cum.push(tot); tot += pg.reduce((a, x) => a + x.t.length + 2, 0); });
+  let idx = 0;
+  for (let i = 0; i < cum.length; i++) if (cum[i] / (tot || 1) <= alvo + 1e-9) idx = i;
+  return idx;
+}
+function pdfvAbre() {
+  if (!R) return;
+  PDFV.aberto = true; PDFV.pg = Math.min(R.b.pdfPags || 1, pdfTextoParaPagina());
+  document.querySelector('#reader').insertAdjacentHTML('beforeend', `<div id="pdfv" class="pdfv">
+    <div class="pdfv-top"><button class="btn sm" data-g="pdfvfecha">← Voltar ao texto</button><span class="pdfv-n"></span>
+      <span><button class="btn sm" data-g="pdfvant">←</button> <button class="btn sm" data-g="pdfvprox">→</button></span></div>
+    <div class="pdfv-corpo"><div class="pdfpg"><canvas></canvas></div></div></div>`);
+  pdfvDesenha();
+}
+function pdfvDesenha() {
+  const v = document.getElementById('pdfv'); if (!v || !R) return;
+  v.querySelector('.pdfv-n').textContent = `Página ${PDFV.pg} de ${R.b.pdfPags}`;
+  v.querySelector('.pdfv-corpo').scrollTop = 0;
+  pdfDesenha(v.querySelector('.pdfpg'), R.b, PDFV.pg).catch(e => { v.querySelector('.pdfpg').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+}
+function pdfvVai(d) { PDFV.pg = Math.max(1, Math.min(R.b.pdfPags || 1, PDFV.pg + d)); pdfvDesenha(); if (R) R.lastAct = Date.now(); }
+function pdfvFecha() {
+  const v = document.getElementById('pdfv'); if (v) v.remove();
+  if (!PDFV.aberto) return;
+  PDFV.aberto = false;
+  if (R) goPage(pdfPaginaParaTexto(PDFV.pg));
+}
+// no modo original, as setas do teclado viram as páginas do PDF
+document.addEventListener('keydown', e => {
+  if (!PDFV.aberto || !document.getElementById('pdfv')) return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); e.stopImmediatePropagation(); pdfvVai(1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); e.stopImmediatePropagation(); pdfvVai(-1); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); pdfvFecha(); }
+}, true);
+const _closeReaderPdf = closeReader;
+closeReader = function () { const v = document.getElementById('pdfv'); if (v) v.remove(); const cf = document.getElementById('rcapsf'); if (cf) cf.remove(); PDFV.aberto = false; return _closeReaderPdf.apply(this, arguments); };
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-g]'); if (!el) return;
+  const g = el.dataset.g, id = el.dataset.id;
+  if (g === 'pdfimporta') escolherPdf();
+  else if (g === 'rcaps') capsAbre();
+  else if (g === 'rcapsx') { const f = document.getElementById('rcapsf'); if (f) f.remove(); }
+  else if (g === 'rcapvai') { const f = document.getElementById('rcapsf'); if (f) f.remove(); goPage(Number(el.dataset.v)); }
+  else if (g === 'pdforig') pdfvAbre();
+  else if (g === 'pdfvfecha') pdfvFecha();
+  else if (g === 'pdfvant') pdfvVai(-1);
+  else if (g === 'pdfvprox') pdfvVai(1);
+  else if (g === 'pdfedita') {
+    const b = state.books.find(x => x.id === id); if (!b) return;
+    aviso({ ic: '✏️', t: 'Editar livro', ok: 'Salvar', campos: [{ rot: 'Título', valor: b.title, max: 160 }, { rot: 'Autor', valor: b.author || '', max: 120 }] }).then(r => {
+      if (!r) return;
+      b.title = r[0].trim() || b.title; b.author = r[1].trim();
+      commit(); toast('Livro atualizado.');
+    });
+  }
+});
+</script>
+<!--PDFJS-->
 <script type="application/json" id="reflexoes">[{"t": "Pense numa opinião forte que você tem. Em que fatos ela se apoia, e quais desses fatos você já conferiu de verdade?", "a": ""}, {"t": "Qual foi a última vez que você mudou de ideia sobre algo importante? O que te convenceu?", "a": ""}, {"t": "Lembre de um personagem de quem você não gosta. Que motivos ele teria para agir como age, do ponto de vista dele?", "a": ""}, {"t": "Se alguém defendesse o oposto do que você pensa sobre um assunto, qual seria o melhor argumento dessa pessoa?", "a": ""}, {"t": "Uma notícia que te deixou indignado(a) esta semana: você leu a fonte original ou só o título?", "a": ""}, {"t": "O que você sabe hoje que, há cinco anos, acharia impossível de entender?", "a": ""}, {"t": "Qual pergunta você evita fazer a si mesmo(a)? Por quê?", "a": ""}, {"t": "Que livro mudou a forma como você vê alguma coisa? O que exatamente mudou?", "a": ""}, {"t": "Diferencie: o que você acredita porque pensou, e o que acredita porque sempre ouviu dizer?", "a": ""}, {"t": "Se você pudesse fazer uma única pergunta a um autor que já morreu, quem seria e o que perguntaria?", "a": ""}, {"t": "Que hábito pequeno, repetido por um ano, mudaria mais a sua vida?", "a": ""}, {"t": "Quando foi a última vez que você disse “não sei” sem medo? Saber que não sabe também é saber.", "a": ""}, {"t": "Uma história é contada de um ponto de vista. Como seria a última coisa que você leu contada por outro personagem?", "a": ""}, {"t": "O que torna um argumento convincente para você: a lógica, a emoção ou quem está falando?", "a": ""}, {"t": "Qual é a diferença entre ter informação e ter conhecimento?", "a": ""}, {"t": "Que ideia você já defendeu e hoje acha errada? O que isso ensina sobre as ideias que você defende agora?", "a": ""}, {"t": "Ler é conversar com alguém que não está aqui. Com quem você conversou hoje?", "a": ""}, {"t": "O que você faria diferente se ninguém nunca soubesse o que você fez?", "a": ""}, {"t": "Pense numa decisão recente. Você escolheu, ou só seguiu o que era mais fácil?", "a": ""}, {"t": "Que palavra você usa sempre sem saber exatamente o que ela significa? Que tal descobrir hoje?", "a": ""}, {"t": "Um bom leitor desconfia até do livro de que gosta. Qual trecho do seu livro atual você questionaria?", "a": ""}, {"t": "Se o mundo inteiro lesse um único livro, qual você escolheria? E qual seria o risco disso?", "a": ""}, {"t": "O que é mais difícil: aprender algo novo ou desaprender algo antigo?", "a": ""}, {"t": "Quando você discorda de alguém, você tenta entender ou tenta vencer?", "a": ""}, {"t": "Que assunto você acha chato? Será que é o assunto, ou o jeito como te apresentaram?", "a": ""}, {"t": "Escreva mentalmente uma frase sobre o seu dia que mereceria estar num livro.", "a": ""}, {"t": "Qual é a sua maior certeza? O que precisaria acontecer para você duvidar dela?", "a": ""}, {"t": "Liberdade é poder fazer qualquer coisa, ou poder escolher o que vale a pena fazer?", "a": ""}, {"t": "Uma pessoa pode ser boa e fazer algo errado? Pense num exemplo de um livro.", "a": ""}, {"t": "O que a sua leitura de hoje tem a ver com a sua vida? Toda história fala de alguém, mesmo que não pareça.", "a": ""}, {"t": "Se você explicasse o que está lendo para uma criança de dez anos, o que diria?", "a": ""}, {"t": "O que é justiça para você? E para o personagem do livro que está lendo?", "a": ""}, {"t": "Que voz falta na história que você está lendo? Quem não tem chance de falar?", "a": ""}, {"t": "Você lê para fugir do mundo ou para entendê-lo melhor? Os dois valem.", "a": ""}, {"t": "Que pergunta este dia deixou sem resposta?", "a": ""}, {"t": "Ser curioso é admitir que existe muito que não se sabe. O que você quer descobrir esta semana?", "a": ""}, {"t": "A primeira impressão sobre alguém costuma estar certa? Lembre de um personagem que te enganou.", "a": ""}, {"t": "Se você pudesse viver dentro de um livro por um dia, qual seria e o que faria?", "a": ""}, {"t": "Qual é a diferença entre uma opinião e um fato? Encontre um exemplo no que você leu hoje.", "a": ""}, {"t": "Por que algumas histórias de séculos atrás ainda falam com a gente hoje?", "a": ""}, {"t": "Conhece-te a ti mesmo.", "a": "Inscrição do templo de Apolo em Delfos"}, {"t": "Uma vida sem reflexão não vale a pena ser vivida.", "a": "Sócrates, segundo Platão"}, {"t": "Ninguém se banha duas vezes no mesmo rio.", "a": "Heráclito"}, {"t": "Penso, logo existo.", "a": "René Descartes"}, {"t": "O coração tem razões que a própria razão desconhece.", "a": "Blaise Pascal"}, {"t": "Não são as coisas que perturbam os homens, mas as opiniões que eles têm sobre elas.", "a": "Epicteto"}, {"t": "Não é porque as coisas são difíceis que não ousamos; é porque não ousamos que elas são difíceis.", "a": "Sêneca"}, {"t": "Enquanto adiamos, a vida passa.", "a": "Sêneca"}, {"t": "Ousa saber!", "a": "Horácio (lema adotado por Kant)"}, {"t": "Há mais coisas entre o céu e a terra, Horácio, do que sonha a tua filosofia.", "a": "William Shakespeare, Hamlet"}, {"t": "Não existe nada bom ou mau, mas o pensamento o faz assim.", "a": "William Shakespeare, Hamlet"}, {"t": "Quem tem um porquê para viver suporta quase qualquer como.", "a": "Friedrich Nietzsche"}, {"t": "Ao vencido, ódio ou compaixão; ao vencedor, as batatas.", "a": "Machado de Assis, Quincas Borba"}, {"t": "Mudam-se os tempos, mudam-se as vontades.", "a": "Luís de Camões"}, {"t": "Tudo vale a pena se a alma não é pequena.", "a": "Fernando Pessoa, Mensagem"}, {"t": "Ler é sonhar pela mão de outrem.", "a": "Fernando Pessoa, Livro do Desassossego"}, {"t": "Um país se faz com homens e livros.", "a": "Monteiro Lobato"}, {"t": "Todas as famílias felizes se parecem; cada família infeliz é infeliz à sua maneira.", "a": "Liev Tolstói, Anna Kariênina"}, {"t": "O essencial é invisível aos olhos.", "a": "Antoine de Saint-Exupéry, O Pequeno Príncipe"}, {"t": "Navegar é preciso; viver não é preciso.", "a": "Frase dos navegantes antigos, retomada por Fernando Pessoa"}]</script>
 <style>
 /* ---- parte 7: jogo, tutorial, comunidade ---- */

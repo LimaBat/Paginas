@@ -253,6 +253,26 @@ public class Servidor {
                 enviar(out, 200, "application/json; charset=utf-8", baixarComCache(u, 12 * 3_600_000L));
                 break;
             }
+            case "/api/arquivo": {
+                // PDFs importados pela pessoa: guardados em arquivos/ (enviados em partes de até 8 MB)
+                String id = p.q.getOrDefault("id", "");
+                if (!id.matches("[A-Za-z0-9_\\-]{4,60}\\.pdf")) { enviarJson(out, 400, "{\"error\":\"arquivo invalido\"}"); break; }
+                File dir = new File(pasta, "arquivos");
+                dir.mkdirs();
+                File f = new File(dir, id);
+                if (p.metodo.equals("POST")) {
+                    if ("1".equals(p.q.get("apagar"))) { f.delete(); enviarJson(out, 200, "{\"ok\":true}"); break; }
+                    int parte = 0;
+                    try { parte = Integer.parseInt(p.q.getOrDefault("parte", "0")); } catch (Exception e) { }
+                    try (FileOutputStream fo = new FileOutputStream(f, parte > 0)) { fo.write(p.corpo); }
+                    if (f.length() > 400L * 1024 * 1024) { f.delete(); enviarJson(out, 400, "{\"error\":\"O PDF passa de 400 MB.\"}"); break; }
+                    enviarJson(out, 200, "{\"ok\":true,\"tam\":" + f.length() + "}");
+                    break;
+                }
+                if (!f.exists()) { enviarJson(out, 404, "{\"error\":\"Este PDF nao esta neste aparelho.\"}"); break; }
+                enviar(out, 200, "application/pdf", ler(f));
+                break;
+            }
             case "/api/book": {
                 // livros de várias bibliotecas: Gutenberg (número), Wikisource (ws:...) e Internet Archive (ia:...)
                 String gid = p.q.get("gid");

@@ -1,0 +1,2 @@
+pdf.js 3.11.174 (Mozilla, licença Apache 2.0): https://github.com/mozilla/pdf.js
+Usado para importar livros em PDF. O ferramentas/preparar.py embute estes dois arquivos no Páginas na hora de gerar as versões.
