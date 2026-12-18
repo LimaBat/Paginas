@@ -185,7 +185,7 @@ $f=[IO.File]::ReadAllText($env:PAGINAS_SELF,[Text.Encoding]::UTF8).Replace([stri
   $hi = $all.IndexOf($mark)
   if ($hi -lt 0) { throw 'Arquivo do programa incompleto (HTML nao encontrado).' }
   $token = [guid]::NewGuid().ToString('N')
-  $html = $all.Substring($hi + $mark.Length).Replace('__TOKEN__', $token).Replace('__VERSAO__', $APP_VERSAO).Replace('__REPO__', $ATUALIZA_REPO).Replace('__PLAT__', 'windows').Replace('__SOCIAL__', $SOCIAL_URL)
+  $html = $all.Substring($hi + $mark.Length).Replace('__TOKEN__', $token).Replace('__VERSAO__', $APP_VERSAO).Replace('__REPO__', $(if ($env:PAGINAS_TESTE) { '' } else { $ATUALIZA_REPO })).Replace('__PLAT__', 'windows').Replace('__SOCIAL__', $SOCIAL_URL)
 
   # ---- servidor local (somente neste computador) ----
   $fixedPort = 0
@@ -3731,7 +3731,8 @@ const siteUrl = () => { const [o, r] = APP.repo.split('/'); return o && r ? 'htt
 // arquivo que esta cópia usa: o aviso só aparece quando ele já está publicado na versão nova
 const pacoteUpd = () => APP.plat === 'android' ? 'Paginas.apk' : 'Paginas.bat';
 async function checkUpdate() {
-  if (!IS_APP || !APP.repo) return;
+  // versões de teste (geradas sem número de versão, "1.0") nunca se atualizam sozinhas
+  if (!IS_APP || !APP.repo || APP.versao === '1.0' || /teste/.test(location.search)) return;
   try {
     const r = await fetch('https://api.github.com/repos/' + APP.repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return;
