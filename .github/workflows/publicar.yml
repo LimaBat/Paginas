@@ -9,6 +9,11 @@ on:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Refazer os arquivos de uma release que já existe (ex.: v1.17). Vazio = só testar."
+        required: false
+        default: ""
 permissions:
   contents: write
 env:
@@ -17,7 +22,7 @@ env:
   GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
   GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
   ATUALIZA_REPO: ${{ github.repository }}
-  VERSAO: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+  VERSAO: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag || '' }}
 jobs:
   social:
     # servidor da Comunidade (Cloudflare Worker + banco D1): testa e publica sozinho quando há os segredos da Cloudflare
@@ -155,6 +160,8 @@ jobs:
           Invoke-RestMethod "http://127.0.0.1:$porta2/api/lembrete?t=$tk2" -Method Post -ContentType 'application/json' -Body '{"on":false}' | Out-Null
           if (Get-ScheduledTask -TaskName 'Paginas - Lembrete de leitura' -ErrorAction SilentlyContinue) { throw "a tarefa do lembrete deveria ter sido apagada" }
           # atualizacao automatica de verdade: baixa a versao publicada e troca o Paginas.exe que esta aberto
+          # (so nos testes da main: ao publicar, a release nova ainda nao tem os arquivos)
+          if (-not $env:VERSAO) {
           $exeIns = "$env:LOCALAPPDATA\Paginas\Paginas.exe"
           $hAntes = (Get-FileHash $exeIns).Hash
           $at = Invoke-RestMethod "http://127.0.0.1:$porta2/api/atualizar?t=$tk2" -Method Post -TimeoutSec 180
@@ -168,6 +175,7 @@ jobs:
           $reaberto = Get-Process Paginas -ErrorAction SilentlyContinue
           Write-Host "reabriu sozinho depois de atualizar: $([bool]$reaberto)"
           $reaberto | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
           try { Invoke-RestMethod "http://127.0.0.1:$porta2/api/bye?t=$tk2" | Out-Null } catch {}
           Remove-Item $env:PAGINAS_TESTE
           Start-Sleep 8
@@ -268,10 +276,10 @@ jobs:
             build/Paginas.exe
             build/Paginas.bat
       - name: Anexar à release
-        if: github.event_name == 'release'
+        if: env.VERSAO != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ env.VERSAO }}
           files: |
             build/Paginas.exe
             build/Paginas.bat
@@ -320,7 +328,7 @@ jobs:
           ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/paginas.keystore"; export ANDROID_KEYSTORE="$RUNNER_TEMP/paginas.keystore"; elif [ "${{ github.event_name }}" = "release" ]; then echo "::error::Faltam os segredos da chave de assinatura do Android (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_SENHA, ANDROID_KEY_ALIAS). Sem eles o APK não instala por cima da versão anterior. Veja o LEIA-ME."; exit 1; else echo "::warning::Sem a chave de assinatura (ANDROID_KEYSTORE_BASE64): este APK de teste sai com assinatura de teste"; fi
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/paginas.keystore"; export ANDROID_KEYSTORE="$RUNNER_TEMP/paginas.keystore"; elif [ -n "$VERSAO" ]; then echo "::error::Faltam os segredos da chave de assinatura do Android (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_SENHA, ANDROID_KEY_ALIAS). Sem eles o APK não instala por cima da versão anterior. Veja o LEIA-ME."; exit 1; else echo "::warning::Sem a chave de assinatura (ANDROID_KEYSTORE_BASE64): este APK de teste sai com assinatura de teste"; fi
           bash ferramentas/gradle_com_log.sh -p android assembleRelease -PversaoNome=$VNOME -PversaoCodigo=$VCOD
           cp android/app/build/outputs/apk/release/app-release.apk Paginas.apk
           AS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
@@ -331,8 +339,8 @@ jobs:
           name: android
           path: Paginas.apk
       - name: Anexar à release
-        if: github.event_name == 'release'
+        if: env.VERSAO != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ env.VERSAO }}
           files: Paginas.apk
