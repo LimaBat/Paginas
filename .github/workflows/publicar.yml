@@ -64,8 +64,18 @@ jobs:
           URL=$(grep -o 'https://[a-zA-Z0-9.-]*workers\.dev' deploy.log | head -1)
           if [ -z "$URL" ]; then echo "::error::Não achei o endereço do servidor social no resultado da publicação"; exit 1; fi
           curl -sf "$URL/" | grep -q paginas-social || { echo "::warning::o servidor ainda não respondeu (pode levar alguns segundos na primeira vez)"; }
+          # versão web (iPad): a senha da IA fica guardada só no servidor, nunca na página
+          if [ -n "$IA_PROXY_URL" ] && [ -n "$IA_PROXY_TOKEN" ]; then
+            printf '%s' "$IA_PROXY_URL" | $W secret put IA_PROXY_URL >/dev/null
+            printf '%s' "$IA_PROXY_TOKEN" | $W secret put IA_PROXY_TOKEN >/dev/null
+          fi
+          sleep 5
+          curl -sf "$URL/web/proxy?u=https%3A%2F%2Fgutendex.com%2Fbooks%2F%3Fsearch%3Dalice" | grep -q '"count"' && echo "ponte da versão web para as bibliotecas: ok" || echo "::warning::a ponte da versão web para as bibliotecas não respondeu"
+          curl -sf -X POST "$URL/web/ia" -H 'Content-Type: application/json' -d '{"text":"sobranceiro","context":"olhou sobranceiro para todos","title":"Teste","author":"Teste"}' | grep -q '"text"' && echo "IA da versão web: ok" || echo "::warning::a IA da versão web não respondeu"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Comunidade publicada em $URL"
+      - name: Gerar a versão web (teste)
+        run: python3 ferramentas/preparar.py >/dev/null && SOCIAL_URL=https://exemplo.workers.dev python3 ferramentas/web.py build/web && node --check ferramentas/web/ponte.js && node --check ferramentas/web/sw.js
       - name: Aviso
         if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
         run: echo "::warning::Sem os segredos CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID a aba Comunidade fica desativada (veja o LEIA-ME)."
@@ -344,3 +354,27 @@ jobs:
         with:
           tag_name: ${{ env.VERSAO }}
           files: Paginas.apk
+  web:
+    # versão para iPad / iPhone / navegador: publicada no site (GitHub Pages) junto com cada versão nova
+    needs: [social, windows, android]
+    if: github.event_name == 'release' || inputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SOCIAL_URL: ${{ needs.social.outputs.url || secrets.SOCIAL_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Gerar e publicar no site
+        run: |
+          set -e
+          python3 ferramentas/preparar.py
+          python3 ferramentas/web.py docs/app
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/app
+          if git diff --cached --quiet; then echo "versão web já estava em dia"; exit 0; fi
+          git commit -m "Versão web $VERSAO"
+          git push origin HEAD:main
+          echo "Versão web publicada em https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/app/"

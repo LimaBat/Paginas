@@ -13,6 +13,7 @@
 <div class="bts">
   <a class="btn" id="bWin" href="https://github.com/LimaBat/Paginas/releases/latest/download/Paginas.exe">⬇ Baixar para Windows<small>Paginas.exe</small></a>
   <a class="btn" id="bAnd" href="https://github.com/LimaBat/Paginas/releases/latest/download/Paginas.apk">⬇ Baixar para Android<small>Paginas.apk</small></a>
+  <a class="btn" id="bIpad" href="app/">📱 Usar no iPad / iPhone<small>abre no Safari</small></a>
 </div>
 <p class="nota" id="ver">Sempre a versão mais nova. Os dois sincronizam pela sua conta Google.</p>
 
@@ -30,6 +31,14 @@
 <li>Toque em <b>Instalar</b>. Se o Google Play Protect avisar sobre um app desconhecido, toque em <b>Mais detalhes &gt; Instalar mesmo assim</b>.</li>
 </ol>
 <p class="nota" style="margin:8px 0 0">Funciona no Android 8 ou mais novo. O app avisa quando sair uma versão nova.</p></details>
+
+<details class="card" id="ipad"><summary>Como instalar no iPad ou iPhone</summary>
+<ol>
+<li>No <b>Safari</b>, toque em <b>Usar no iPad / iPhone</b> (ou abra <b>limabat.github.io/Paginas/app</b>).</li>
+<li>Toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima) e depois em <b>Adicionar à Tela de Início</b> &gt; <b>Adicionar</b>.</li>
+<li>Pronto: o Páginas aparece com o ícone na tela inicial e abre em tela cheia, como um app. Os livros já baixados abrem mesmo sem internet, e ele se atualiza sozinho.</li>
+</ol>
+<p class="nota" style="margin:8px 0 0">Para trazer suas leituras do computador ou do celular: lá, em Ajustes, toque em <b>Exportar backup</b>; no iPad, em <b>Importar backup</b>.</p></details>
 
 <div class="cards">
 <div class="card"><span class="e">🔥</span><b>Hábito que pega</b>Meta diária em minutos ou páginas, cronômetro de leitura, sequência de dias e dias de descanso que não quebram a sequência.</div>
@@ -49,8 +58,11 @@
 <script>
 (function () {
   var ua = navigator.userAgent, and = /Android/i.test(ua);
-  document.getElementById(and ? 'bAnd' : 'bWin').classList.add('principal');
-  if (and) { var a = document.getElementById('bAnd'); a.parentNode.insertBefore(a, a.parentNode.firstChild); }
+  var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var id = ios ? 'bIpad' : and ? 'bAnd' : 'bWin';
+  document.getElementById(id).classList.add('principal');
+  if (id !== 'bWin') { var a = document.getElementById(id); a.parentNode.insertBefore(a, a.parentNode.firstChild); }
+  if (ios) document.getElementById('ipad').open = true;
   fetch('https://api.github.com/repos/LimaBat/Paginas/releases/latest').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (j && j.tag_name) document.getElementById('ver').textContent = 'Versão ' + j.tag_name.replace(/^v/i, '') + '. Os dois sincronizam pela sua conta Google.';
   }).catch(function () {});

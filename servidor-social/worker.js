@@ -424,11 +424,75 @@ rota('POST', '/comunidades/:id/sair', async (req, env, p, b, u) => {
   return { ok: true, eu_membro: false };
 });
 
+
+// ---------- versão web do Páginas (iPad / navegador): ponte para as bibliotecas e para a IA ----------
+// O navegador não pode ler gutenberg.org, archive.org etc. direto (bloqueio de CORS): o worker busca por ele,
+// só nestes sites. A IA usa o mesmo intermediário do app, com a senha guardada aqui (nunca vai para a página).
+const WEB_SITES = /^(.*\.)?(gutendex\.com|gutenberg\.org|archive\.org|wikisource\.org|openlibrary\.org|standardebooks\.org)$/i;
+async function webProxy(req, url) {
+  const alvo = url.searchParams.get('u') || '';
+  let u;
+  try { u = new URL(alvo); } catch (e) { return json({ error: 'endereço inválido' }, 400); }
+  if (!/^https?:$/.test(u.protocol) || !WEB_SITES.test(u.hostname)) return json({ error: 'endereço não permitido' }, 400);
+  const cache = caches.default, chave = new Request('https://cache.paginas/' + encodeURIComponent(u.toString()));
+  const guardado = await cache.match(chave);
+  if (guardado) return guardado;
+  let r;
+  try {
+    r = await fetch(u.toString(), { headers: { 'User-Agent': 'Paginas/1.0 (leitor pessoal de livros; https://github.com/LimaBat/Paginas)', 'Accept': '*/*' }, redirect: 'follow', cf: { cacheTtl: 1800 } });
+  } catch (e) { return json({ error: 'A biblioteca não respondeu.' }, 502); }
+  if (r.url && !WEB_SITES.test(new URL(r.url).hostname)) return json({ error: 'a biblioteca redirecionou para outro site' }, 502);
+  const h = new Headers(CORS);
+  h.set('Content-Type', r.headers.get('Content-Type') || 'application/octet-stream');
+  h.set('Cache-Control', 'public, max-age=1800');
+  const resp = new Response(r.body, { status: r.ok ? 200 : r.status, headers: h });
+  if (r.ok) { try { await cache.put(chave, resp.clone()); } catch (e) {} }
+  return resp;
+}
+function webPrompt(b) {
+  const txt = v => v == null ? '' : String(v);
+  const modo = txt(b.modo), sel = txt(b.text), bt = txt(b.title).slice(0, 300), ba = txt(b.author).slice(0, 300);
+  let cx = txt(b.context);
+  if (sel.length < 1 || sel.length > (modo === 'quiz' ? 26000 : 1500)) throw new Erro('Trecho inválido (use até 1500 caracteres).');
+  if (cx.length > 3000) cx = cx.slice(0, 3000);
+  let sys = 'Você é um assistente de leitura que ajuda leitores brasileiros a entender trechos de livros. Explique o significado da palavra, expressão ou frase selecionada em português do Brasil, de forma clara e curta (no máximo 120 palavras). Se for uma palavra ou expressão, dê o sentido no contexto e, se for arcaica ou rara, o equivalente atual. Se o trecho estiver em outro idioma, traduza e explique. Se for uma frase, diga o que ela quer dizer e, se ajudar, o recurso literário usado. Não use títulos nem listas longas; pode usar **negrito** para destacar o termo principal.';
+  let usr = 'Livro: ' + bt + ' (' + ba + ')\n\nParágrafo de contexto:\n' + cx + '\n\nTrecho selecionado:\n' + sel + '\n\nExplique o significado do trecho selecionado.';
+  if (modo === 'aparencia') {
+    sys = 'Você descreve a aparência física de personagens de livros para quem está lendo. Responda em português do Brasil, em 3 a 5 frases curtas: como o personagem é fisicamente segundo o livro (idade aproximada, rosto, cabelo, olhos, altura, jeito de vestir, traços marcantes). Se a obra tiver uma adaptação conhecida (filme ou série), diga numa frase final quem interpreta o personagem. Não conte nada da história que aconteça depois do trecho (sem spoilers). Se não tiver certeza de quem é o personagem ou de como ele é, diga isso com clareza em vez de inventar.';
+    usr = 'Livro: ' + bt + ' (' + ba + ')\n\nPersonagem: ' + sel + '\n\nTrecho onde aparece:\n' + cx + '\n\nComo é a aparência desse personagem?';
+  }
+  if (modo === 'quiz') {
+    const pq = cx.split('|');
+    let nq = parseInt(pq[0], 10); nq = isNaN(nq) ? 6 : Math.min(10, nq);
+    const tq = pq.length > 1 ? pq[1] : '1', cod = pq.length > 2 ? pq[2] : '';
+    sys = 'Você cria quizzes de leitura para quem está criando o hábito de ler. Responda SOMENTE com JSON válido, sem nenhum texto antes ou depois, no formato {"q":[{"l":"título do livro","p":"pergunta","o":["alternativa 1","alternativa 2","alternativa 3","alternativa 4","alternativa 5"],"c":0}]}. Faça perguntas SIMPLES e objetivas sobre o enredo, os personagens principais, o desfecho e a ideia central de cada livro da lista: coisas que qualquer pessoa que leu o livro com atenção sabe responder. Não pergunte datas, números de capítulos, nomes de personagens secundários nem detalhes minúsculos. Só pergunte o que você tem certeza de que acontece no livro. Cada pergunta tem exatamente 5 alternativas curtas (até 12 palavras), diferentes entre si e plausíveis, com uma única correta; "c" é a posição (0 a 4) da correta. Distribua as perguntas entre todos os livros. Escreva em português do Brasil. Quando houver TRECHOS DO LIVRO, baseie TODAS as perguntas e respostas só no que está escrito nesses trechos (o enredo, quem faz o quê, como termina), sem inventar nada que não esteja neles; a alternativa correta precisa ser confirmada pelo texto. Confira com cuidado QUEM disse ou fez cada coisa: não troque os personagens.';
+    usr = 'Livros que a pessoa leu:\n' + sel + '\n\nCrie exatamente ' + nq + ' perguntas no total. Esta é a tentativa ' + tq + ' (código ' + cod + '): faça perguntas diferentes das que faria numa tentativa anterior.';
+  }
+  return { sys, usr, max: modo === 'quiz' ? 2000 : 500 };
+}
+async function webIa(req, env) {
+  if (!env.IA_PROXY_URL || !env.IA_PROXY_TOKEN) return json({ error: 'A IA ainda não está ativada na versão web.' }, 503);
+  const b = await corpo(req);
+  const { sys, usr } = webPrompt(b);
+  const base = /^https?:\/\//i.test(env.IA_PROXY_URL) ? env.IA_PROXY_URL.replace(/\/+$/, '') : 'https://' + env.IA_PROXY_URL.replace(/\/+$/, '');
+  let r, j = {};
+  try {
+    r = await fetch(base + '/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Token': env.IA_PROXY_TOKEN, 'X-App-Versao': 'paginas-web' },
+      body: JSON.stringify({ sistema: sys, mensagens: [{ role: 'user', content: usr }] }) });
+    j = await r.json().catch(() => ({}));
+  } catch (e) { return json({ error: 'Não consegui falar com a IA. Confira a internet e tente de novo.' }, 502); }
+  if (!r.ok || !j.texto) return json({ error: j.erro || 'A IA não respondeu agora. Tente de novo em instantes.' }, 502);
+  return json({ text: j.texto });
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname === '/web/proxy') return webProxy(req, url);
     try {
+      if (req.method === 'POST' && url.pathname === '/web/ia') return await webIa(req, env);
+      if (req.method === 'POST' && url.pathname === '/web/prompt') return json(webPrompt(await corpo(req)));  // quem usa a própria chave da Anthropic
       for (const r of rotas) {
         if (r.metodo !== req.method) continue;
         const m = url.pathname.replace(/\/+$/, '').match(r.re) || (url.pathname === '/' ? '/'.match(r.re) : null);

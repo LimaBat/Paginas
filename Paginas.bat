@@ -1455,7 +1455,7 @@ function renderSettings() {
   </section>
   <section class="card">
     <h2>Seus dados</h2>
-    <p class="muted small">Seus dados e os livros baixados ficam salvos neste computador (pasta Paginas em AppData). Faça um backup de vez em quando.</p>
+    <p class="muted small">${APP.plat === 'web' ? 'Seus dados e os livros baixados ficam salvos neste aparelho (no navegador). Para levar as leituras de outro aparelho para cá, use Exportar backup lá e Importar backup aqui.' : 'Seus dados e os livros baixados ficam salvos neste computador (pasta Paginas em AppData). Faça um backup de vez em quando.'}</p>
     <div class="bookact">
       <button class="btn" data-a="export">Exportar backup</button>
       <label class="btn" style="flex:none;min-width:0;flex-direction:row;color:var(--ink);font-size:1rem;cursor:pointer">Importar backup<input id="importFile" type="file" accept="application/json" hidden></label>
