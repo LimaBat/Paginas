@@ -1746,7 +1746,7 @@ async function buscaWikisource(q, langs) {
     const j = await remoto(`${base}?action=query&format=json&list=search&srnamespace=0&srlimit=30&srprop=&srsearch=${encodeURIComponent(q)}`);
     const titulos = ((j.query && j.query.search) || []).map(x => x.title).filter(t => !t.includes('/')).slice(0, 12);
     if (!titulos.length) return;
-    let autores = {};
+    let autores = Object.create(null);
     try {
       const k = await remoto(`${base}?action=query&format=json&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(titulos.join('|'))}`);
       for (const pg of Object.values((k.query && k.query.pages) || {})) {
@@ -1943,7 +1943,7 @@ const ORTO_PALAVRA = {
 // pedaços de palavras (aplicados antes das regras de letras)
 const ORTO_TRECHO = [
   [/^brazil/, 'brasil'], [/^sciencia/, 'ciencia'], [/^scien/, 'cien'], [/^scena/, 'cena'], [/^scen/, 'cen'], [/^augment/, 'aument'], [/^(somn|outomn)o/, (m, a) => a === 'somn' ? 'sono' : 'outono'], [/^column/, 'colun'], [/^solemn/, 'solen'], [/^damn/, 'dan'], [/^condemn/, 'conden'], [/^hymn/, 'hin'],
-  [/^(effect|affect|afect|direct|exact|object|project|traject|dialect|adject|correct|collect|select|protect|architect|redact|inspect(?=or))/, m => m.replace(/ct$/, 't')],
+  [/^(effect|affect|afect|direct|exact|object|project|traject|dialect|adject|correct|collect|select|protect|architect|redact|construct|instruct|destruct|inspect(?=or))/, m => m.replace(/ct$/, 't')],
   [/^(acto|actos|actual|actuaes|actualmente|activ|actriz|acção|acções|reacção|direcção|protecção|correcção|collecção|selecção|redacção|facto|factos)/, m => m.replace('ct', 't').replace('cç', 'ç')],
   [/^(escript|baptis|prompt|assumpt|septemb|adopt|egypt)/, m => ({ escript: 'escrit', baptis: 'batis', prompt: 'pront', assumpt: 'assunt', septemb: 'setemb', adopt: 'adot', egypt: 'egit' })[m]],
   [/^chr/, 'cr'], [/^monarch/, 'monarqu'], [/^archi/, 'arqui'], [/^orchest/, 'orquest'], [/^chaos/, 'caos'], [/^melanchol/, 'melancol'], [/^chim/, 'quim'], [/^machin/, 'maquin'], [/^echo/, 'eco'], [/^technic/, 'tecnic'],
@@ -1967,9 +1967,11 @@ const ORTO_ACENTO = {};
   .split(' ').forEach(p => { const b = p.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ç/g, 'ç'); if (b !== p) ORTO_ACENTO[b] = p; });
 ['justica', 'agua', 'aguas', 'magoa', 'magoas', 'regua', 'bencao', 'orgao', 'orgaos', 'orfao', 'orfa', 'sotao', 'tenue'].forEach(k => delete ORTO_ACENTO[k]);
 Object.assign(ORTO_ACENTO, { 'agua': 'água', 'aguas': 'águas', 'orgão': 'órgão', 'orgãos': 'órgãos', 'orphão': 'órfão', 'orfão': 'órfão', 'benção': 'bênção', 'sotão': 'sótão' });
+// só as palavras da própria lista (sem isso, palavras como "constructor" ou "valueOf" pegavam coisas internas do JavaScript)
+const ortoTem = (m, k) => Object.prototype.hasOwnProperty.call(m, k) && typeof m[k] === 'string' ? m[k] : '';
 function ortoPalavra(w) {
   const lw = w.toLowerCase();
-  let r = ORTO_PALAVRA[lw];
+  let r = ortoTem(ORTO_PALAVRA, lw);
   if (!r) {
     r = lw;
     for (const [re, sub] of ORTO_TRECHO) if (re.test(r)) { r = r.replace(re, sub); break; }
@@ -1977,7 +1979,7 @@ function ortoPalavra(w) {
       .replace(/([bdfglmnpt])\1/g, '$1').replace(/cc(?=[aouáóú])/g, 'c').replace(/cc(?=[eiéí])/g, 'c')
       .replace(/(^|[^aeiouáéíóúâêôãõ])c[cç](?=ão|ões)/g, '$1ç');
     r = r.replace(/([a-z])avel$/, '$1ável').replace(/([a-z])aveis$/, '$1áveis').replace(/([a-z])ivel$/, '$1ível').replace(/([a-z])iveis$/, '$1íveis');
-    r = ORTO_ACENTO[r] || ORTO_PALAVRA[r] || r;
+    r = ortoTem(ORTO_ACENTO, r) || ortoTem(ORTO_PALAVRA, r) || r;
   }
   if (r === lw) return w;
   if (w === w.toUpperCase() && w.length > 1) return r.toUpperCase();
@@ -1986,7 +1988,7 @@ function ortoPalavra(w) {
 }
 function modernizar(t) {
   return t.replace(/[A-Za-zÀ-ÿ]+(?:'[A-Za-zÀ-ÿ]+)?/g, w => {
-    if (/[ç]/.test(w) && !/cç/i.test(w) && !/(ph|th|y|ll|mm|nn|tt|pp|ff|cc)/i.test(w)) return ORTO_PALAVRA[w.toLowerCase()] ? ortoPalavra(w) : w;
+    if (/[ç]/.test(w) && !/cç/i.test(w) && !/(ph|th|y|ll|mm|nn|tt|pp|ff|cc)/i.test(w)) return ortoTem(ORTO_PALAVRA, w.toLowerCase()) ? ortoPalavra(w) : w;
     return ortoPalavra(w);
   });
 }
