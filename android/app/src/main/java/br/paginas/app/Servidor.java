@@ -411,6 +411,10 @@ public class Servidor {
         String sys = "Você é um assistente de leitura que ajuda leitores brasileiros a entender trechos de livros. Explique o significado da palavra, expressão ou frase selecionada em português do Brasil, de forma clara e curta (no máximo 120 palavras). Se for uma palavra ou expressão, dê o sentido no contexto e, se for arcaica ou rara, o equivalente atual. Se o trecho estiver em outro idioma, traduza e explique. Se for uma frase, diga o que ela quer dizer e, se ajudar, o recurso literário usado. Não use títulos nem listas longas; pode usar **negrito** para destacar o termo principal.";
         String usr = "Livro: " + bt + " (" + ba + ")\n\nParágrafo de contexto:\n" + cx + "\n\nTrecho selecionado:\n" + sel + "\n\nExplique o significado do trecho selecionado.";
         int maxTok = 500;
+        if ("aparencia".equals(txt(in.get("modo")))) {  // aparência de um personagem (botão no Significado)
+            sys = "Você descreve a aparência física de personagens de livros para quem está lendo. Responda em português do Brasil, em 3 a 5 frases curtas: como o personagem é fisicamente segundo o livro (idade aproximada, rosto, cabelo, olhos, altura, jeito de vestir, traços marcantes). Se a obra tiver uma adaptação conhecida (filme ou série), diga numa frase final quem interpreta o personagem. Não conte nada da história que aconteça depois do trecho (sem spoilers). Se não tiver certeza de quem é o personagem ou de como ele é, diga isso com clareza em vez de inventar.";
+            usr = "Livro: " + bt + " (" + ba + ")\n\nPersonagem: " + sel + "\n\nTrecho onde aparece:\n" + cx + "\n\nComo é a aparência desse personagem?";
+        }
         if ("quiz".equals(txt(in.get("modo")))) {  // quiz da Trilha do Leitor: perguntas sobre os livros lidos
             String[] pq = cx.split("\\|");
             int nq = 6;

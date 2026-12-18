@@ -618,14 +618,32 @@ try {
     }
     elseif ($path -eq '/api/atualizar' -and $req.HttpMethod -eq 'POST') {
       if (-not $ATUALIZA_REPO) { Send-Json $ctx 400 '{"error":"Esta cópia não tem atualização automática."}'; return }
-      $nb = Get-Remote ('https://github.com/' + $ATUALIZA_REPO + '/releases/latest/download/Paginas.bat')
+      $base = 'https://github.com/' + $ATUALIZA_REPO + '/releases/latest/download/'
+      $nb = Get-Remote ($base + 'Paginas.bat')
       $nt = [Text.Encoding]::UTF8.GetString($nb)
       if ($nt.IndexOf('#PS_START') -lt 0 -or $nt.IndexOf('::HTML_START') -lt 0 -or $nb.Length -lt 50000) { Send-Json $ctx 502 '{"error":"O arquivo baixado veio incompleto. Tente de novo mais tarde."}'; return }
+      # no aplicativo do Windows, troca tambem o proprio Paginas.exe (o Windows deixa renomear um .exe aberto)
+      $exeOk = $false
+      if ($PGEXE -and (Test-Path -LiteralPath $PGEXE)) {
+        $novoExe = $PGEXE + '.novo'; $velhoExe = $PGEXE + '.velho'
+        try {
+          $ne = Get-Remote ($base + 'Paginas.exe')
+          if ($ne.Length -lt 500000 -or $ne[0] -ne 0x4D -or $ne[1] -ne 0x5A) { throw 'o Paginas.exe baixado veio incompleto' }
+          [IO.File]::WriteAllBytes($novoExe, $ne)
+          if (Test-Path -LiteralPath $velhoExe) { try { Remove-Item -LiteralPath $velhoExe -Force } catch { $velhoExe = $PGEXE + '.velho' + (Get-Date).Ticks } }
+          Move-Item -LiteralPath $PGEXE -Destination $velhoExe -Force
+          try { Move-Item -LiteralPath $novoExe -Destination $PGEXE -Force; $exeOk = $true }
+          catch { Move-Item -LiteralPath $velhoExe -Destination $PGEXE -Force; throw }
+        } catch {
+          try { if (Test-Path -LiteralPath $novoExe) { Remove-Item -LiteralPath $novoExe -Force } } catch { }
+          try { [IO.File]::AppendAllText((Join-Path $dir 'erro.log'), ((Get-Date).ToString('s') + ' atualizar exe: ' + $_.Exception.Message + "`r`n")) } catch { }
+        }
+      }
       $dest = Join-Path $dir 'Paginas.bat'
       [IO.File]::WriteAllBytes($dest + '.novo', $nb)
       Move-Item -LiteralPath ($dest + '.novo') -Destination $dest -Force
       $S.restart = Get-Date
-      Send-Json $ctx 200 '{"ok":true}'
+      Send-Json $ctx 200 ('{"ok":true,"exe":' + $(if ($exeOk) { 'true' } else { 'false' }) + '}')
     }
     elseif ($path -eq '/api/catalog') {
       $parts = @()
@@ -748,6 +766,11 @@ try {
       $sys = 'Você é um assistente de leitura que ajuda leitores brasileiros a entender trechos de livros. Explique o significado da palavra, expressão ou frase selecionada em português do Brasil, de forma clara e curta (no máximo 120 palavras). Se for uma palavra ou expressão, dê o sentido no contexto e, se for arcaica ou rara, o equivalente atual. Se o trecho estiver em outro idioma, traduza e explique. Se for uma frase, diga o que ela quer dizer e, se ajudar, o recurso literário usado. Não use títulos nem listas longas; pode usar **negrito** para destacar o termo principal.'
       $usr = 'Livro: ' + $bt + ' (' + $ba + ")`n`nParágrafo de contexto:`n" + $cx + "`n`nTrecho selecionado:`n" + $sel + "`n`nExplique o significado do trecho selecionado."
       $maxTok = 500
+      if ([string]$in.modo -eq 'aparencia') {
+        # aparencia de um personagem (botao "Como e essa pessoa" no Significado)
+        $sys = 'Você descreve a aparência física de personagens de livros para quem está lendo. Responda em português do Brasil, em 3 a 5 frases curtas: como o personagem é fisicamente segundo o livro (idade aproximada, rosto, cabelo, olhos, altura, jeito de vestir, traços marcantes). Se a obra tiver uma adaptação conhecida (filme ou série), diga numa frase final quem interpreta o personagem. Não conte nada da história que aconteça depois do trecho (sem spoilers). Se não tiver certeza de quem é o personagem ou de como ele é, diga isso com clareza em vez de inventar.'
+        $usr = 'Livro: ' + $bt + ' (' + $ba + ")`n`nPersonagem: " + $sel + "`n`nTrecho onde aparece:`n" + $cx + "`n`nComo é a aparência desse personagem?"
+      }
       if ([string]$in.modo -eq 'quiz') {
         # quiz da Trilha do Leitor: perguntas de multipla escolha sobre os livros lidos
         $pq = ([string]$cx).Split('|')
@@ -3010,6 +3033,9 @@ html[data-virada=virar] .rbody article,html[data-virada=nenhuma] .rbody article{
 .voc-card b{font-size:1.6rem;font-family:var(--serif)}
 .voc-card p{margin:.4rem 0 0;font-size:1rem;line-height:1.5}
 .voc-toca{font-size:.85rem;color:var(--accent);margin-top:.6rem}
+.hapar{margin:.6rem 0;padding:.6rem .75rem;border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.hapar b{display:block;margin-bottom:.2rem}.hapar p{margin:.2rem 0}
+.hpa a.btn{text-decoration:none}
 .pdffig{margin:1.2em auto;text-align:center}
 .pdffig canvas{max-width:100%;border-radius:6px;background:#fff;box-shadow:0 6px 20px -10px rgba(0,0,0,.4)}
 .pdffig.inteira canvas{max-height:78vh;width:auto!important;box-shadow:none;background:transparent}
@@ -3050,6 +3076,16 @@ body.soltar-pdf::after{content:'📄 Solte o PDF para virar um livro no Páginas
 .caps-i{display:flex;justify-content:space-between;gap:.8rem;text-align:left;font:inherit;color:var(--ink);background:none;border:0;border-radius:10px;padding:.6rem .7rem;cursor:pointer}
 .caps-i:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}.caps-i.on{background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:600}
 .caps-i small{color:var(--muted);flex:none}
+.atu-f{position:fixed;inset:0;z-index:300;display:grid;place-items:center;padding:20px;background:var(--bg)}
+.atu-c{width:min(460px,100%);text-align:center}
+.atu-logo{font-size:3rem;margin-bottom:.4rem;animation:atuPulsa 1.6s ease-in-out infinite}
+@keyframes atuPulsa{50%{transform:translateY(-6px)}}
+.atu-c h2{margin:.2rem 0 .5rem;font-family:var(--serif)}
+.atu-barra{margin:1.4rem 0 .8rem;height:10px}
+.atu-barra.andando i{width:35%!important;animation:atuAnda 1.2s ease-in-out infinite}
+@keyframes atuAnda{0%{margin-left:-35%}100%{margin-left:100%}}
+.atu-msg{min-height:3em;line-height:1.5}
+.atu-c .atu-bts{display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:.8rem}
 .fonte-erro{display:flex;gap:.6rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.7rem .85rem;margin:.3rem 0 .8rem;border-radius:12px;background:color-mix(in srgb,#c0392b 9%,transparent);font-size:.9rem}
 .fonte-carrega{display:flex;align-items:center;gap:.5rem;justify-content:center}
 .qz-spin.pequeno{width:16px;height:16px;border-width:2px}
@@ -3434,6 +3470,29 @@ function addHl(sel, note) {
   Store.save(state);
   return h;
 }
+// um nome próprio: 1 a 4 palavras começando com maiúscula (aceita "de", "da", "do" no meio), sem frase
+function ehNome(t) {
+  t = String(t || '').replace(/[“”"«».,;:!?()—–]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 40) return '';
+  const w = t.split(' ');
+  if (w.length > 4 || !/^\p{Lu}/u.test(w[0])) return '';
+  if (!w.every(x => /^\p{Lu}[\p{L}'’-]+$/u.test(x) || /^(de|da|do|das|dos|e|van|von|del|la|le)$/.test(x))) return '';
+  if (w.length === 1 && /^(Ele|Ela|Eles|Elas|Você|Eu|Nós|Mas|Quando|Então|Depois|Antes|Não|Sim|Senhor|Senhora|Deus)$/.test(w[0])) return '';
+  return t;
+}
+async function aparencia() {
+  const p = HS.panel; if (!p || !R) return;
+  const nome = ehNome(p.text), tok = p.tok;
+  p.apar = 'loading'; paintPanel();
+  let ans = '';
+  try {
+    const r = await api('/api/ai', { method: 'POST', body: JSON.stringify({ modo: 'aparencia', text: nome, context: p.ctx || '', title: R.b.title, author: R.b.author }) });
+    ans = String((await r.json()).text || '').trim();
+  } catch (e) { ans = '⚠️ ' + e.message; }
+  if (!HS.panel || HS.panel.tok !== tok) return;
+  HS.panel.apar = ans || 'Não encontrei como essa pessoa é descrita.'; paintPanel();
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-g=hlaparencia]')) aparencia(); });
 async function explain(o) {
   if (!R) return;
   const b = R.b, tok = {};
@@ -3479,7 +3538,16 @@ function paintPanel() {
     if (p.status !== 'loading') a.push(`<button class="btn sm ${p.status === 'idle' ? 'primary' : ''}" data-x="hlagain">✨ ${p.status === 'done' || p.status === 'error' ? 'Explicar de novo' : 'Explicar'}</button>`);
     if (!p.hid && p.sel) a.push('<button class="btn sm primary" data-x="hlsave">🖍 Grifar e guardar</button>');
     if (p.hid) a.push('<button class="btn sm" data-x="hldel">Remover grifo</button>');
-    h = `<div class="hph"><span>${p.hid ? 'Trecho grifado' : 'Significado'}</span><button data-x="hlclose" aria-label="Fechar">×</button></div><blockquote>“${esc(q)}”</blockquote>${body}<div class="hpa">${a.join('')}</div>`;
+    // parece nome de personagem? mostra como ele é no livro e imagens na internet
+    const nome = ehNome(p.text);
+    let apar = '';
+    if (nome) {
+      if (p.apar === 'loading') apar = '<div class="hapar"><b>👤 Como é ' + esc(nome) + '</b><p>Procurando no livro…</p></div>';
+      else if (p.apar) apar = `<div class="hapar"><b>👤 Como é ${esc(nome)}</b>${fmtAns(p.apar)}</div>`;
+      if (p.apar !== 'loading' && !p.apar) a.push('<button class="btn sm" data-g="hlaparencia">👤 Como é essa pessoa</button>');
+      a.push(`<a class="btn sm" data-g="hlimagens" target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(nome + ' ' + (R ? R.b.title.replace(/\s*[(:–-].*$/, '') : ''))}">🖼️ Ver imagens</a>`);
+    }
+    h = `<div class="hph"><span>${p.hid ? 'Trecho grifado' : 'Significado'}</span><button data-x="hlclose" aria-label="Fechar">×</button></div><blockquote>“${esc(q)}”</blockquote>${body}${apar}<div class="hpa">${a.join('')}</div>`;
   }
   el.innerHTML = h;
 }
@@ -3670,8 +3738,9 @@ async function checkUpdate() {
     const j = await r.json();
     const temArquivo = (j.assets || []).some(a => a.name === pacoteUpd());
     if (j.tag_name && temArquivo && isNewer(j.tag_name, APP.versao)) {
-      UPD.tag = j.tag_name; UPD.notes = String(j.body || '').split('\n')[0].slice(0, 160);
-      atuBanner();
+      UPD.tag = j.tag_name; UPD.notes = String(j.body || '').split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+      UPD.notes = UPD.notes.slice(0, 160);
+      atuTela();
       if (view === 'settings') render();
     }
   } catch (e) {}
@@ -3704,6 +3773,7 @@ function atuBanner(forcar) {
   };
 }
 async function doUpdate() {
+  if (UPD.tag) { ATU.pulou = false; atuTela(); return; }
   if (APP.plat === 'android') { location.href = 'https://github.com/' + APP.repo + '/releases/latest/download/Paginas.apk'; toast('Baixando a versão nova. Abra o arquivo para instalar.'); return; }
   if (UPD.busy) return;
   UPD.busy = true; render();
@@ -3714,6 +3784,72 @@ async function doUpdate() {
     setTimeout(() => { try { window.close(); } catch (e) {} }, 1500);
   } catch (e) { UPD.busy = false; toast('Não consegui atualizar: ' + e.message); render(); }
 }
+/* ---------- atualização obrigatória (como um "client"): ao achar versão nova, o Páginas se atualiza antes de continuar ---------- */
+const ATU = { estado: '', pulou: false };
+function atuTela() {
+  if (!UPD.tag || ATU.pulou) return;
+  // não interrompe uma leitura: espera fechar o livro
+  if (R && !$('#reader').hidden) { ATU.pendente = true; return; }
+  if (document.getElementById('atu-f')) return;
+  const v = UPD.tag.replace(/^[vV]?[.\s-]*/, '');
+  document.body.insertAdjacentHTML('beforeend', `<div id="atu-f" class="atu-f" role="alertdialog" aria-modal="true"><div class="atu-c">
+    <div class="atu-logo">⬆️</div><h2>Atualização do Páginas</h2>
+    <p class="muted">Versão <b>${esc(v)}</b> disponível (você está na ${esc(APP.versao)}).${UPD.notes ? '<br>' + esc(UPD.notes) : ''}</p>
+    <div class="mbar atu-barra"><i style="width:3%"></i></div><p class="atu-msg">Preparando…</p><div class="atu-bts"></div></div></div>`);
+  atuComeca();
+}
+function atuMsg(txt, pct, botoes) {
+  const f = document.getElementById('atu-f'); if (!f) return;
+  f.querySelector('.atu-msg').innerHTML = txt;
+  const bar = f.querySelector('.atu-barra');
+  bar.classList.toggle('andando', pct === -1);
+  if (pct >= 0) bar.querySelector('i').style.width = Math.max(3, Math.min(100, pct)) + '%';
+  f.querySelector('.atu-bts').innerHTML = (botoes || []).map(([g, t, pri]) => `<button class="btn ${pri ? 'primary' : ''}" data-g="${g}">${t}</button>`).join('');
+}
+const atuErroBts = [['aturetry', 'Tentar de novo', true], ['atupula', 'Continuar nesta versão por enquanto']];
+async function atuComeca() {
+  ATU.estado = 'salvando';
+  atuMsg('Guardando suas leituras antes de atualizar…', 8);
+  try { await flushSave(); } catch (e) {}
+  try { if (GS.connected) await Sync.push(); } catch (e) {}
+  if (APP.plat === 'android') {
+    const url = 'https://github.com/' + APP.repo + '/releases/latest/download/Paginas.apk';
+    if (window.PaginasAndroid && PaginasAndroid.atualizarApp) { ATU.estado = 'baixando'; atuMsg('Baixando a versão nova…', 10); PaginasAndroid.atualizarApp(url); }
+    else { location.href = url; atuMsg('Baixando… Quando terminar, toque no <b>Paginas.apk</b> na notificação e em <b>Instalar</b>.', -1, [['aturetry', 'Baixar de novo', true]]); }
+    return;
+  }
+  ATU.estado = 'baixando';
+  atuMsg('Baixando e instalando a versão nova… <small class="muted">(leva alguns segundos)</small>', -1);
+  try {
+    const r = await (await api('/api/atualizar', { method: 'POST', tempo: 180000 })).json();
+    ATU.estado = 'pronto';
+    atuMsg('✅ Pronto! O Páginas vai fechar e abrir de novo já na versão nova.' + (r && r.exe === false && IS_APP && /Paginas\.exe/i.test(navigator.userAgent + '') ? '' : ''), 100);
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 1600);
+  } catch (e) {
+    ATU.estado = 'erro';
+    atuMsg('⚠️ Não consegui atualizar: ' + esc(e.message) + '<br><small class="muted">Confira a internet e tente de novo.</small>', 0, atuErroBts);
+  }
+}
+// respostas do Android (download, permissão e a janela "Atualizar" do sistema)
+window.atuAndroid = function (estado, valor) {
+  ATU.estado = estado;
+  if (estado === 'progresso') atuMsg(`Baixando a versão nova… ${Number(valor) >= 0 ? valor + '%' : ''}`, Number(valor) >= 0 ? 10 + Number(valor) * 0.8 : -1);
+  else if (estado === 'permissao') atuMsg('Para se atualizar sozinho, o Páginas precisa de uma permissão (só desta vez):<br><b>ative "Permitir desta fonte"</b> na tela que abriu e volte para cá.', 10, [['aturetry', 'Já permiti, continuar', true], ['atupula', 'Continuar nesta versão por enquanto']]);
+  else if (estado === 'instalando') atuMsg('Preparando a instalação…', 94);
+  else if (estado === 'confirmar') atuMsg('Toque em <b>Atualizar</b> na janela do Android.<br><small class="muted">Seus livros e leituras continuam aqui. Depois, abra o Páginas de novo.</small>', 97, [['aturetry', 'A janela não apareceu? Tentar de novo']]);
+  else if (estado === 'ok') atuMsg('✅ Atualizado! Abra o Páginas de novo.', 100);
+  else if (estado === 'cancelado') atuMsg('A atualização foi cancelada.', 0, atuErroBts);
+  else if (estado === 'erro') atuMsg('⚠️ Não consegui atualizar: ' + esc(valor || 'erro desconhecido'), 0, atuErroBts);
+};
+// voltou das configurações do Android depois de dar a permissão: continua sozinho
+const _closeReaderAtu = closeReader;
+closeReader = function () { const r = _closeReaderAtu.apply(this, arguments); if (ATU.pendente) { ATU.pendente = false; setTimeout(atuTela, 400); } return r; };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ATU.estado === 'permissao' && document.getElementById('atu-f')) setTimeout(atuComeca, 400); });
+document.addEventListener('click', e => {
+  const el = e.target.closest('#atu-f [data-g]'); if (!el) return;
+  if (el.dataset.g === 'aturetry') atuComeca();
+  else if (el.dataset.g === 'atupula') { ATU.pulou = true; const f = document.getElementById('atu-f'); if (f) f.remove(); toast('Tudo bem. Vou tentar atualizar de novo na próxima vez que abrir o Páginas.'); }
+});
 // procura de novo a cada 3 horas e quando o app volta para a tela (celular que ficou dias aberto)
 let _updUlt = Date.now();
 setInterval(() => { _updUlt = Date.now(); checkUpdate(); }, 3 * 3600 * 1000);
@@ -6154,6 +6290,7 @@ explain = async function (o) {
     if (!p || p.status !== 'done' || !R) return;
     const palavra = String(o.text || '').replace(/[“”"«».,;:!?()]/g, '').trim();
     if (!palavra || palavra.split(/\s+/).length > 3 || palavra.length > 40) return;
+    if (ehNome(palavra) && (palavra.includes(' ') || new RegExp('[\\p{Ll},;] ' + palavra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'u').test(String(o.ctx || '')))) return;   // nome de personagem não é vocabulário
     state.vocab = state.vocab || [];
     const ja = state.vocab.find(v => v.livro === R.b.id && semAcento(v.palavra) === semAcento(palavra));
     const frase = String(o.ctx || '').split(/(?<=[.!?…])\s+/).find(f => semAcento(f).includes(semAcento(palavra))) || '';

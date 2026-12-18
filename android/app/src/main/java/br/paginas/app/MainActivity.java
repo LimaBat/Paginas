@@ -1,6 +1,9 @@
 package br.paginas.app;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.pm.PackageInstaller;
+import android.provider.Settings;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
@@ -25,7 +28,10 @@ import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -200,6 +206,9 @@ public class MainActivity extends Activity {
         public void telaCheia(boolean liga) { runOnUiThread(() -> aplicarTelaCheia(liga)); }
 
         @JavascriptInterface
+        public void atualizarApp(String url) { new Thread(() -> baixarEInstalar(url)).start(); }
+
+        @JavascriptInterface
         public void agendarReflexoes(String cfg) { Reflexoes.agendar(getApplicationContext(), cfg); }
 
         @JavascriptInterface
@@ -243,9 +252,91 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ---------- atualização por dentro do app: baixa o APK novo e abre a janela "Atualizar" do Android ---------- */
+    static final String ACAO_INSTALOU = "br.paginas.app.INSTALOU";
+
+    void atuJs(String estado, String valor) {
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.atuAndroid&&atuAndroid(" + Servidor.Json.str(estado) + "," + Servidor.Json.str(valor == null ? "" : valor) + ")", null); });
+    }
+
+    void baixarEInstalar(String url) {
+        try {
+            // o Android pede, uma vez, a permissão de "instalar apps desconhecidos" para o Páginas
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                atuJs("permissao", "");
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { }
+                });
+                return;
+            }
+            File f = new File(getCacheDir(), "atualizacao.apk");
+            HttpURLConnection c = null;
+            String u = url;
+            for (int pulo = 0; pulo < 5; pulo++) {   // o GitHub redireciona para outro endereço
+                c = (HttpURLConnection) new URL(u).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", "Paginas-Android");
+                int cod = c.getResponseCode();
+                if (cod / 100 == 3 && c.getHeaderField("Location") != null) { u = new URL(new URL(u), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
+                if (cod != 200) throw new Exception("o servidor respondeu " + cod);
+                break;
+            }
+            long total = c.getContentLengthLong(), lido = 0;
+            int ultimo = -1;
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    lido += n;
+                    int pct = total > 0 ? (int) (lido * 100 / total) : -1;
+                    if (pct != ultimo && (pct % 4 == 0 || pct == 100)) { ultimo = pct; atuJs("progresso", String.valueOf(pct)); }
+                }
+            } finally { c.disconnect(); }
+            byte[] cab = new byte[2];
+            try (InputStream in = new FileInputStream(f)) { if (in.read(cab) != 2) throw new Exception("arquivo vazio"); }
+            if (f.length() < 100000 || cab[0] != 'P' || cab[1] != 'K') throw new Exception("o arquivo baixado veio incompleto");
+            atuJs("instalando", "");
+            PackageInstaller pi = getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            sp.setAppPackageName(getPackageName());
+            if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            int id = pi.createSession(sp);
+            try (PackageInstaller.Session s = pi.openSession(id)) {
+                try (OutputStream o = s.openWrite("paginas.apk", 0, f.length()); InputStream in = new FileInputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                    s.fsync(o);
+                }
+                Intent volta = new Intent(this, MainActivity.class).setAction(ACAO_INSTALOU).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                s.commit(PendingIntent.getActivity(this, 7, volta, fl).getIntentSender());
+            }
+        } catch (Exception e) {
+            Log.w("Paginas", "atualizar", e);
+            atuJs("erro", e.getMessage());
+        }
+    }
+
+    // resposta do instalador do Android
+    boolean resultadoInstalacao(Intent i) {
+        if (i == null || !ACAO_INSTALOU.equals(i.getAction())) return false;
+        int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
+        if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent conf = i.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { startActivity(conf); atuJs("confirmar", ""); } catch (Exception e) { atuJs("erro", e.getMessage()); } }
+        } else if (st == PackageInstaller.STATUS_SUCCESS) atuJs("ok", "");
+        else atuJs(st == PackageInstaller.STATUS_FAILURE_ABORTED ? "cancelado" : "erro", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+        return true;
+    }
+
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (resultadoInstalacao(i)) return;
         setIntent(i);
         guardarLogin(i);
         entregarLogin();

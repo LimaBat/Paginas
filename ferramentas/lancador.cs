@@ -66,6 +66,8 @@ static class Lancador
                 }
             }
 
+            // sobra da atualização automática: o .exe antigo é renomeado para .velho enquanto está aberto e apagado aqui
+            try { foreach (string velho in Directory.GetFiles(pasta, "Paginas.exe.velho*")) try { File.Delete(velho); } catch { } } catch { }
             string exe = Instalar();
             string bat = Path.Combine(pasta, "Paginas.bat");
             if (!reflexao) GuardarPrograma(bat);
@@ -211,9 +213,11 @@ static class Lancador
 
     static Version Versao(string texto)
     {
-        Match m = Regex.Match(texto, @"(?m)^\$APP_VERSAO = '([0-9.]+)'");
+        // aceita '1.16' e também '.1.16' (tag criada como v.1.16): antes isso virava 0.0 e o app voltava para a versão antiga
+        Match m = Regex.Match(texto, @"(?m)^\$APP_VERSAO = '[.\s]*([0-9][0-9.]*)'");
         if (!m.Success) return new Version(0, 0);
         string v = m.Groups[1].Value;
+        v = v.TrimEnd('.');
         if (v.IndexOf('.') < 0) v += ".0";
         try { return new Version(v); } catch { return new Version(0, 0); }
     }
